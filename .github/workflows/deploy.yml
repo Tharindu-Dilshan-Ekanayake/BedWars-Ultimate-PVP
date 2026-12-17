@@ -1,0 +1,206 @@
+# Boxity Legion deploy for Build A Fort (game id: build-a-fort).
+#
+#   main -> prod channel, dev -> dev (playtest) channel.
+#   Every push deploys to the prod platform; also to staging once LEGION_DEPLOY_TOKEN_STAGE exists.
+#   Manual runs (workflow_dispatch) deploy any branch to ONE platform (input "target", default staging).
+#   The platforms are separate jobs of one matrix (fail-fast off): a staging failure never blocks or
+#   undoes the prod deploy.
+#
+#   1. The game server (./server) is built ONCE as a Docker image and pushed to GHCR:
+#        prod:    ghcr.io/<owner>/build-a-fort-server:<channel>-<sha>
+#        staging: the same image tagged stage-<channel>-<sha> (a staging build never replaces a prod image)
+#      After the FIRST push, make the package public once (GitHub > Packages >
+#      build-a-fort-server > Package settings > Change visibility > Public).
+#   2. Legion is told to roll that image out (JSON deploy call with seatCap = the room's maxClients:
+#      the matchmaker fills a pod to it, then starts the next pod; idle pods scale to zero).
+#   3. The client (client/dist, one build for every platform: no environment or URL is passed in)
+#      is zipped and uploaded as the frontend for the same version.
+#
+# Secrets (repository Settings > Secrets and variables > Actions):
+#   LEGION_DEPLOY_TOKEN        from hosting.bloxity.io        (required)
+#   LEGION_DEPLOY_TOKEN_STAGE  from hosting.stage.bloxity.io  (optional: enables stage)
+#
+# Legion injects PORT, NODE_ENV, CLIENT_ORIGIN, JWT_SECRET, MONGODB_URI, BLOXITY_GAME_ID,
+# BLOXITY_CHANNEL and POD_NAME into the server; nothing secret is baked into the image.
+name: Deploy to Boxity Legion
+
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Platform to deploy to
+        type: choice
+        options: [staging, prod]
+        default: staging
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GAME_ID: build-a-fort
+  # seatCap: players per pod = the room's maxClients (ROOM_SEATS in server/src/sim/ground.ts)
+  SEAT_CAP: 8
+
+jobs:
+  targets:
+    name: Pick platforms
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+    steps:
+      - id: pick
+        env:
+          HAS_STAGE: ${{ secrets.LEGION_DEPLOY_TOKEN_STAGE != '' }}
+          EVENT: ${{ github.event_name }}
+          MANUAL_TARGET: ${{ github.event.inputs.target }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "list=[\"$MANUAL_TARGET\"]" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_STAGE" = "true" ]; then
+            echo 'list=["prod","staging"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'list=["prod"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  client:
+    name: Build client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm --prefix client ci
+      - run: npm --prefix client run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-dist
+          path: client/dist
+          retention-days: 3
+
+  image:
+    name: Build + push server image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.tag.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        env:
+          OWNER: ${{ github.repository_owner }}
+          CHANNEL: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+        run: |
+          # GHCR image names must be lower case
+          owner=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/${owner}/${GAME_ID}-server:${CHANNEL}-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./server
+          push: true
+          tags: ${{ steps.tag.outputs.image }}
+
+  deploy:
+    name: Deploy ${{ matrix.target }}
+    needs: [targets, client, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJson(needs.targets.outputs.list) }}
+    env:
+      CHANNEL: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      IMAGE: ${{ needs.image.outputs.image }}
+    steps:
+      - name: Resolve platform
+        id: platform
+        env:
+          TARGET: ${{ matrix.target }}
+          TOKEN_PROD: ${{ secrets.LEGION_DEPLOY_TOKEN }}
+          TOKEN_STAGE: ${{ secrets.LEGION_DEPLOY_TOKEN_STAGE }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = "staging" ]; then
+            # a staging job never reads or falls back to the prod token
+            if [ -z "$TOKEN_STAGE" ]; then
+              echo "::error::LEGION_DEPLOY_TOKEN_STAGE is not set; cannot deploy to staging" >&2
+              exit 1
+            fi
+            echo "legion-url=https://legion.stage.bloxity.io" >> "$GITHUB_OUTPUT"
+            echo "api-url=https://api.stage.bloxity.io" >> "$GITHUB_OUTPUT"
+            echo "::add-mask::$TOKEN_STAGE"
+            echo "DEPLOY_TOKEN=$TOKEN_STAGE" >> "$GITHUB_ENV"
+            # the staging image: the same build under a tag of its own (stage-<channel>-<sha>)
+            echo "DEPLOY_IMAGE=${IMAGE%:*}:stage-${IMAGE##*:}" >> "$GITHUB_ENV"
+          elif [ "$TARGET" = "prod" ]; then
+            if [ -z "$TOKEN_PROD" ]; then
+              echo "::error::LEGION_DEPLOY_TOKEN is not set; cannot deploy to prod" >&2
+              exit 1
+            fi
+            echo "legion-url=https://legion.bloxity.io" >> "$GITHUB_OUTPUT"
+            echo "api-url=https://api.bloxity.io" >> "$GITHUB_OUTPUT"
+            echo "::add-mask::$TOKEN_PROD"
+            echo "DEPLOY_TOKEN=$TOKEN_PROD" >> "$GITHUB_ENV"
+            echo "DEPLOY_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          else
+            echo "::error::unknown target '$TARGET' (staging or prod)" >&2
+            exit 1
+          fi
+
+      - name: Log in to GHCR (staging tag)
+        if: matrix.target == 'staging'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: matrix.target == 'staging'
+        uses: docker/setup-buildx-action@v3
+      - if: matrix.target == 'staging'
+        run: docker buildx imagetools create --tag "$DEPLOY_IMAGE" "$IMAGE"
+
+      - name: Deploy server (Legion)
+        env:
+          LEGION_URL: ${{ steps.platform.outputs.legion-url }}
+        run: |
+          set -euo pipefail
+          body=$(jq -nc --arg channel "$CHANNEL" --arg image "$DEPLOY_IMAGE" --arg version "$GITHUB_SHA" \
+            --argjson seatCap "$SEAT_CAP" '{channel: $channel, image: $image, version: $version, seatCap: $seatCap}')
+          curl --fail-with-body -sS -X POST "$LEGION_URL/v1/apps/$GAME_ID/deploy" \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$body"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: client-dist
+          path: dist
+
+      - name: Deploy frontend
+        env:
+          API_URL: ${{ steps.platform.outputs.api-url }}
+        run: |
+          set -euo pipefail
+          # source maps stay out of the upload (players never fetch them; keeps the source private)
+          (cd dist && zip -qr ../build.zip . -x '*.map')
+          ls -l build.zip
+          curl --fail-with-body -sS -X POST \
+            "$API_URL/v1/hosting/games/$GAME_ID/frontend?channel=$CHANNEL&version=$GITHUB_SHA" \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            -H "Content-Type: application/zip" \
+            --data-binary @build.zip

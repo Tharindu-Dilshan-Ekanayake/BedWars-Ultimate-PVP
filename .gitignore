@@ -1,0 +1,11 @@
+node_modules
+.DS_Store
+dist
+dist-ssr
+build
+*.local
+.env
+*-lock.yaml
+
+# local world saves (file store)
+server/data/

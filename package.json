@@ -1,0 +1,12 @@
+{
+  "name": "minecraft-threejs",
+  "private": true,
+  "scripts": {
+    "install:all": "npm --prefix client install && npm --prefix server install",
+    "dev:client": "npm --prefix client run dev",
+    "dev:server": "npm --prefix server run dev",
+    "build": "npm --prefix client run build && npm --prefix server run build",
+    "start": "npm --prefix server start",
+    "loadtest": "npm --prefix client run loadtest --"
+  }
+}

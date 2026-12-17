@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/src/static/favicon.svg" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="Build A Fort: an original voxel building game made with Three.js + TypeScript. One big ground, 8 builders: build big forts together in your browser!"
+    />
+    <title>Build A Fort</title>
+    <!-- Boxity SDK: loads beside the game's own code (async: on a slow phone it took 2 s, and held the game's script back all that time). The game starts its engine meanwhile and waits for it (window.__sdkLoad) only before its first SDK call (boxity.init in src/main.ts) -->
+    <script>window.__sdkLoad = new Promise(function (done) { window.__sdkLoaded = done })</script>
+    <!-- (fetchpriority: an async script is fetched at low priority, behind the game's own code: 2 to 2.8 s on a phone on 4G, and the way into a room waits for it) -->
+    <script async fetchpriority="high" src="https://sdk.bloxity.io/v1/legion-sdk.min.js" onload="__sdkLoaded(true)" onerror="__sdkLoaded(false)"></script>
+    <!-- the way into a room (src/network warmJoin) asks these servers first thing: their connections are opened now, while the game's code downloads. Quick Play's server; the matchmaker twice: the SDK asks it without cookies, the Colyseus client with them -->
+    <link rel="preconnect" href="https://build-a-fort.host.bloxity.io" crossorigin />
+    <link rel="preconnect" href="https://play.bloxity.io" crossorigin />
+    <link rel="preconnect" href="https://play.bloxity.io" />
+    <!-- the boot screen: styled from the first byte (the game's stylesheet comes with its script), nothing unstyled shows -->
+    <style>
+      /* no scroll bar: the game's (hidden) page under the boot screen still takes room until its stylesheet arrives */
+      html, body { margin: 0; height: 100%; background: #0d1426; overflow: hidden; }
+      body:not(.ready) > :not(#boot):not(script) { visibility: hidden !important; }
+      #boot {
+        position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+        color: #f2f2f2; font-family: 'Pixelify Sans', 'Trebuchet MS', Verdana, sans-serif; user-select: none; overflow: hidden;
+        background: linear-gradient(#1d3266 0%, #3f5ba0 34%, #b8708a 66%, #f0a465 86%, #ffd08a 100%);
+        transition: opacity 0.6s ease; --p: 4%;
+      }
+      #boot.gone { opacity: 0; pointer-events: none; }
+      #boot .stars { position: absolute; inset: 0 0 45% 0; background-image:
+        radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent), radial-gradient(1px 1px at 72% 12%, #fff 50%, transparent),
+        radial-gradient(2px 2px at 34% 30%, #fff8 50%, transparent), radial-gradient(1px 1px at 86% 34%, #fff 50%, transparent),
+        radial-gradient(1px 1px at 52% 8%, #fffc 50%, transparent), radial-gradient(2px 2px at 22% 44%, #fff6 50%, transparent),
+        radial-gradient(1px 1px at 64% 40%, #fff 50%, transparent), radial-gradient(1px 1px at 92% 20%, #fffa 50%, transparent);
+        animation: boot-twinkle 4s ease-in-out infinite alternate; }
+      #boot .hills { position: absolute; left: 0; right: 0; bottom: 0; height: 22vh; background:
+        linear-gradient(#0000, #0000 30%, #1b2a1e 30%) , repeating-linear-gradient(90deg, #22361f 0 48px, #1d301b 48px 96px);
+        clip-path: polygon(0 60%, 8% 60%, 8% 45%, 18% 45%, 18% 55%, 30% 55%, 30% 35%, 40% 35%, 40% 50%, 55% 50%, 55% 40%, 66% 40%, 66% 58%, 78% 58%, 78% 42%, 90% 42%, 90% 52%, 100% 52%, 100% 100%, 0 100%); opacity: 0.9; }
+      #boot h1 { margin: 0; z-index: 1; font-size: clamp(34px, 7vw, 64px); letter-spacing: 3px; color: #ffe08a; text-align: center;
+        text-shadow: 3px 3px 0 #8a4f16, 6px 6px 0 #3d230b, 0 0 28px #ffb85a66; }
+      #boot .bar { z-index: 1; width: min(300px, 70vw); height: 12px; background: #2a1a0e; border: 2px solid #000; box-shadow: 0 0 0 2px #8a5a36; position: relative; overflow: hidden; }
+      #boot .bar > div { height: 100%; width: 4%; background: linear-gradient(#ffe08a, #f2b544 60%, #c98a22); transition: width 0.35s ease; }
+      #boot .bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #0000, #fff3, #0000); animation: boot-shine 1.4s linear infinite; }
+      #boot .step { z-index: 1; font-size: 15px; color: #fff3dc; min-height: 18px; text-shadow: 1px 1px 0 #000; }
+      /* (not the item tooltip's look: style.css .tip, which comes with the game's stylesheet) */
+      #boot .tip { position: absolute; bottom: 4vh; z-index: 1; font-size: 13px; line-height: 1.35; color: #e8eadf; text-shadow: 1px 1px 0 #000; padding: 0 16px; text-align: center;
+        max-width: none; background: none; border: 0; outline: 0; pointer-events: none; }
+      #boot .fail { z-index: 1; max-width: min(460px, 88vw); font-size: 14px; line-height: 1.5; color: #f4f0e6; text-shadow: 1px 1px 0 #000; }
+      #boot .fail ul { margin: 0 0 16px; padding-left: 22px; }
+      #boot .fail button { display: block; margin: 0 auto; font: inherit; font-size: 16px; color: #fff; background: #d08a2a; border: 2px solid #000;
+        box-shadow: inset 0 -3px 0 #8a5a16, 0 0 0 2px #6b4a2a; padding: 8px 30px; cursor: pointer; }
+      @keyframes boot-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+      @keyframes boot-twinkle { from { opacity: 0.55; } to { opacity: 1; } }
+      /* the fort that builds itself as the game loads (--p: how much is in; the enter screen, ui/enterScreen.ts,
+         shows it too: these rules stay with the page). A 16 x 10 grid of 15 px blocks: two towers, the wall, a gate.
+         Only transforms, opacity and one clip move: nothing heavy for a slow phone. */
+      .fort { position: relative; z-index: 1; width: 240px; height: 150px; margin-top: 34px; flex: none; }
+      .fort::after { content: ''; position: absolute; left: -36px; right: -36px; bottom: -12px; height: 12px;
+        background: linear-gradient(#7ccc48 0 4px, #5aa833 4px 6px, #8a5a36 6px); }
+      .fort .ghost, .fort .stone { position: absolute; inset: 0; clip-path: polygon(0 100%, 0 0, 6.25% 0, 6.25% 10%, 12.5% 10%, 12.5% 0, 18.75% 0, 18.75% 10%, 25% 10%, 25% 0, 31.25% 0, 31.25% 40%, 37.5% 40%, 37.5% 30%, 43.75% 30%, 43.75% 40%, 56.25% 40%, 56.25% 30%, 62.5% 30%, 62.5% 40%, 68.75% 40%, 68.75% 0, 75% 0, 75% 10%, 81.25% 10%, 81.25% 0, 87.5% 0, 87.5% 10%, 93.75% 10%, 93.75% 0, 100% 0, 100% 100%); }
+      .fort .ghost { background: conic-gradient(from 90deg at 1px 1px, #0000 25%, #ffffff30 0) 0 0 / 15px 15px, #10204a55; }
+      .fort .rise { position: absolute; inset: 0; clip-path: inset(calc(100% - var(--p, 4%)) 0 0 0); transition: clip-path 0.35s ease; }
+      .fort .stone, .fort .drop { background: conic-gradient(from 90deg at 2px 2px, #0000 25%, #5b5b6a 0) 0 0 / 15px 15px,
+        linear-gradient(90deg, #0000 0 33.3%, #ffffff14 0 66.6%, #0000001c 0) 0 0 / 45px 30px, linear-gradient(#ffffff10 0 50%, #0000 0) 0 0 / 90px 30px, #a9a9b6; }
+      .fort .gate { position: absolute; left: 40.625%; width: 18.75%; top: 60%; bottom: 0; border-radius: 50% 50% 0 0 / 40% 40% 0 0;
+        background: repeating-linear-gradient(90deg, #7a4b25 0 7px, #5c371a 7px 9px); box-shadow: inset 0 0 0 3px #3b2513; }
+      .fort .slit { position: absolute; top: 30%; width: 6px; height: 20px; margin-left: -3px; background: #22182c; border-radius: 3px 3px 0 0; }
+      .fort .flag { position: absolute; top: -34px; width: 3px; height: 34px; margin-left: -1.5px; background: #5a3b1e; }
+      .fort .l { left: 15.625%; }
+      .fort .r { left: 84.375%; }
+      .fort .flag::after { content: ''; position: absolute; left: 3px; top: 1px; width: 24px; height: 15px; background: #e0483f;
+        clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 0 50%; animation: fort-wave 1.6s ease-in-out infinite alternate; }
+      .fort .flag.r::after { background: #f2c14a; animation-delay: -0.8s; }
+      .fort .drop { position: absolute; left: 0; bottom: var(--p, 4%); width: 15px; height: 15px; opacity: 0; transition: bottom 0.35s ease; animation: fort-drop 4.8s linear infinite; }
+      @keyframes fort-wave { from { transform: scaleX(0.82) skewY(-6deg); } to { transform: scaleX(1) skewY(6deg); } }
+      @keyframes fort-drop {
+        0.00% { transform: translate(15px, -80px); opacity: 0; animation-timing-function: ease-in; }
+        3.00% { opacity: 1; }
+        11.67% { transform: translate(15px, 0); opacity: 1; }
+        16.17% { transform: translate(15px, 0); opacity: 0; }
+        16.67% { transform: translate(195px, -80px); opacity: 0; animation-timing-function: ease-in; }
+        19.67% { opacity: 1; }
+        28.33% { transform: translate(195px, 0); opacity: 1; }
+        32.83% { transform: translate(195px, 0); opacity: 0; }
+        33.33% { transform: translate(45px, -80px); opacity: 0; animation-timing-function: ease-in; }
+        36.33% { opacity: 1; }
+        45.00% { transform: translate(45px, 0); opacity: 1; }
+        49.50% { transform: translate(45px, 0); opacity: 0; }
+        50.00% { transform: translate(210px, -80px); opacity: 0; animation-timing-function: ease-in; }
+        53.00% { opacity: 1; }
+        61.67% { transform: translate(210px, 0); opacity: 1; }
+        66.17% { transform: translate(210px, 0); opacity: 0; }
+        66.67% { transform: translate(0px, -80px); opacity: 0; animation-timing-function: ease-in; }
+        69.67% { opacity: 1; }
+        78.33% { transform: translate(0px, 0); opacity: 1; }
+        82.83% { transform: translate(0px, 0); opacity: 0; }
+        83.33% { transform: translate(180px, -80px); opacity: 0; animation-timing-function: ease-in; }
+        86.33% { opacity: 1; }
+        95.00% { transform: translate(180px, 0); opacity: 1; }
+        99.50% { transform: translate(180px, 0); opacity: 0; }
+      }
+      /* a phone held sideways: little room up and down */
+      @media (max-height: 430px) {
+        #boot { gap: 10px; }
+        .fort { transform: scale(0.62); margin: -14px 0 -22px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot .bar::after, #boot .stars, .fort .flag::after { animation: none; }
+        .fort .drop { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="boot" aria-live="polite">
+      <div class="stars"></div>
+      <div class="hills"></div>
+      <h1>BUILD A FORT</h1>
+      <div class="fort" aria-hidden="true"><div class="ghost"></div><div class="rise"><div class="stone"></div><i class="slit l"></i><i class="slit r"></i><i class="gate"></i></div><i class="flag l"></i><i class="flag r"></i><i class="drop"></i></div>
+      <div class="bar"><div></div></div>
+      <div class="step">Loading...</div>
+      <div class="tip"></div>
+    </div>
+    <script>
+      // a tip while it loads, and the bar creeping on until the game takes it over (src/boot.ts)
+      ;(function () {
+        var tips = [
+          'Tip: everyone in your room builds on one big ground: team up and build a huge fort',
+          'Tip: everything you build stays with the room, there the next time you come',
+          'Tip: the inventory has every block: castle stone, painted blocks, cars, sofas and more',
+          'Tip: double-tap Jump to fly',
+          'Tip: With Friends (in the Esc menu) makes a room for you and your friends',
+          'Tip: lamps and lanterns light up your fort at night'
+        ]
+        var b = document.getElementById('boot')
+        b.querySelector('.tip').textContent = tips[Math.floor(Math.random() * tips.length)]
+        var bar = b.querySelector('.bar > div'), w = 4
+        window.__bootTimer = setInterval(function () { w += (70 - w) * 0.06; bar.style.width = w.toFixed(1) + '%'; b.style.setProperty('--p', w.toFixed(1) + '%') }, 120)
+        // the game cannot start: say why and what to try, instead of a bar that never fills (src/boot.ts
+        // calls it when 3D graphics fail; below, a browser too old to read the game's code). Plain old
+        // JavaScript on purpose: it has to run in any browser.
+        window.__bootFail = function (why) {
+          if (b.getAttribute('data-failed')) return
+          b.setAttribute('data-failed', '1')
+          clearInterval(window.__bootTimer)
+          var gone = [b.querySelector('.bar'), b.querySelector('.tip')]
+          for (var i = 0; i < gone.length; i++) if (gone[i]) gone[i].parentNode.removeChild(gone[i])
+          b.querySelector('.step').textContent = why === 'webgl' ? 'This browser could not start 3D graphics (WebGL).' : 'This browser is too old to run Build A Fort.'
+          var help = why === 'webgl'
+            ? ['Turn on hardware acceleration in the browser settings', 'Update the browser (Chrome, Edge, Safari or Firefox)', 'Close other tabs and apps, then reload', 'Or try another browser or device']
+            : ['Update the browser to its newest version', 'Or open the game in Chrome, Edge, Safari or Firefox', 'On a phone or tablet: update the system (iOS 15 or newer, a recent Android)']
+          var box = document.createElement('div')
+          box.className = 'fail'
+          box.innerHTML = '<ul><li>' + help.join('</li><li>') + '</li></ul><button type="button">Reload</button>'
+          box.querySelector('button').onclick = function () { location.reload() }
+          b.appendChild(box)
+        }
+        // no modules at all: none of the game can run
+        if (!('noModule' in document.createElement('script'))) window.__bootFail('old')
+        // an error of the game's own code before it even started (it could not be read, or a built-in it
+        // needs is missing): an older browser. Errors after the start are left to the game.
+        window.addEventListener('error', function (e) {
+          if (document.body.classList.contains('ready') || (performance.getEntriesByName && performance.getEntriesByName('mb:main').length)) return
+          if (e && e.filename && e.filename.indexOf(location.origin) === 0) window.__bootFail('old')
+        })
+      })()
+    </script>
+    <script type="module" src="./src/main.ts"></script>
+    <!-- the pause menu (Esc): no title page, the game loads straight into a room's lobby (ui/index.ts) -->
+    <div class="menu hidden">
+      <div class="menu-title">PAUSED</div>
+      <div id="menu-room" class="menu-room"></div>
+      <div id="player-badge" class="player-badge hidden">
+        <img id="player-pfp" class="player-pfp" alt="" />
+        <span id="player-initial" class="player-pfp player-initial hidden"></span>
+        <span id="player-name"></span>
+        <span class="player-guest">Guest</span>
+        <span id="player-gems" class="player-gems hidden"></span>
+      </div>
+      <button id="play" class="button">Resume</button>
+      <div class="menu-row play-row">
+        <button id="play-public" class="button hidden" title="Back to a public room with other builders: up to 8 a room, all on one big ground">Public Room</button>
+        <button id="play-friends" class="button" title="Your own private room with your friends (up to 8): invite them from your Boxity friends, or send its code">With Friends</button>
+      </div>
+      <div class="menu-row options-row">
+        <button id="setting" class="button">Options...</button>
+      </div>
+      <div id="online-count" class="online-count hidden"><i></i><span></span></div>
+    </div>
+
+  </body>
+</html>
