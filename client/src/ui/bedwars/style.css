@@ -1,0 +1,267 @@
+/* BedWars screens (ui/bedwars/index.ts): loaded with them, only in a BedWars room */
+.bw-root {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
+  color: #fff;
+}
+.bw-root.hidden, .bw-shop.hidden, .bw-root .hidden { display: none; }
+
+/* the board, the Shop button and the feed: one column at the top right */
+.bw-side {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+/* the scoreboard */
+.bw-board {
+  width: 190px;
+  box-sizing: border-box;
+  padding: 8px 10px 9px;
+  background: rgba(10, 12, 20, 0.62);
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  text-shadow: 1px 1px 0 #000;
+  /* a tap on it: the players' list */
+  pointer-events: auto;
+  cursor: pointer;
+}
+.bw-board-title {
+  text-align: center;
+  font-size: 1.05rem;
+  letter-spacing: 2px;
+  color: #ffd23c;
+  margin-bottom: 4px;
+}
+.bw-board-phase {
+  text-align: center;
+  font-size: 0.82rem;
+  color: #cfe3ff;
+  margin-bottom: 6px;
+}
+.bw-board-gens { text-align: center; font-size: 0.7rem; color: #9fe9ec; margin: -3px 0 6px; }
+.bw-board-gens:empty, .bw-board-mine:empty { display: none; }
+.bw-board-mine { margin-top: 6px; font-size: 0.7rem; color: #ffe39a; text-align: center; }
+.bw-board-teams { display: flex; flex-direction: column; gap: 3px; }
+.bw-team { display: flex; align-items: center; gap: 6px; font-size: 0.86rem; }
+.bw-team.out { opacity: 0.45; text-decoration: line-through; }
+.bw-team.mine { background: rgba(255, 255, 255, 0.08); margin: 0 -4px; padding: 0 4px; }
+.bw-team-dot { width: 10px; height: 10px; box-shadow: 0 0 0 1px #000; }
+.bw-team-name { flex: 1; }
+.bw-bed { min-width: 18px; text-align: right; font-weight: bold; }
+.bw-bed.ok { color: #5df06a; }
+.bw-bed.alive { color: #ffcc33; }
+.bw-bed.gone { color: #ff5a5a; }
+.bw-you { font-size: 0.65rem; color: #aaa; margin-left: 2px; }
+.bw-board-hint { margin-top: 6px; font-size: 0.7rem; color: #b9c2cf; text-align: center; }
+.bw-board-hint:empty { display: none; }
+
+/* the Shop button, under the board */
+.bw-shop-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px 5px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  color: #fff;
+  text-shadow: 1px 1px 0 #5a3a08;
+  background: linear-gradient(#f5b73b, #c98318);
+  border: 2px solid;
+  border-color: #ffe08a #6e4508 #6e4508 #ffe08a;
+  box-shadow: 0 0 0 2px #111;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.bw-shop-btn:active { filter: brightness(0.9); }
+/* a little bag */
+.bw-shop-icon {
+  width: 12px;
+  height: 12px;
+  background:
+    linear-gradient(#fff, #fff) 2px 4px / 8px 8px no-repeat,
+    radial-gradient(circle at 6px 4px, transparent 2px, #fff 2.5px, #fff 3.5px, transparent 4px) 0 -1px / 12px 8px no-repeat;
+}
+
+/* the news feed, under the Shop button */
+.bw-feed {
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.bw-feed-line {
+  max-width: 100%;
+  padding: 2px 7px;
+  font-size: 0.78rem;
+  background: rgba(0, 0, 0, 0.5);
+  border-left: 3px solid #fff;
+  text-shadow: 1px 1px 0 #000;
+  animation: bw-in 0.25s ease-out;
+}
+
+/* big titles in the middle */
+.bw-title {
+  position: absolute;
+  top: 26%;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 3px 3px 0 #000;
+}
+.bw-title.pop { animation: bw-pop 0.35s ease-out; }
+.bw-title-big { font-size: 3.4rem; letter-spacing: 2px; color: #fff; }
+.bw-title-small { font-size: 1.1rem; color: #e8e8e8; margin-top: 4px; }
+
+/* the death screen */
+.bw-death {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(120, 0, 0, 0.35);
+  text-shadow: 3px 3px 0 #000;
+}
+.bw-death-big { font-size: 3rem; color: #ff5a5a; }
+.bw-death-small { font-size: 1.1rem; margin-top: 8px; }
+
+/* the shop */
+.bw-shop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
+  color: #fff;
+}
+.bw-shop-box {
+  width: min(620px, calc(100vw - 20px));
+  max-height: calc(100vh - 24px);
+  display: flex;
+  flex-direction: column;
+  background: #2a2d36;
+  border: 3px solid;
+  border-color: #5b6070 #15171c #15171c #5b6070;
+  box-shadow: 0 0 0 3px #000;
+  padding: 10px;
+}
+.bw-shop-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.bw-shop-title { font-size: 1.3rem; color: #ffd23c; letter-spacing: 2px; }
+.bw-purse { flex: 1; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.85rem; text-shadow: 1px 1px 0 #000; }
+.bw-shop-close { min-width: 36px; padding: 4px 8px; }
+.bw-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.bw-tab {
+  flex: 1;
+  padding: 7px 4px 6px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  color: #ddd;
+  background: #3a3e4a;
+  border: 2px solid #1b1d23;
+  cursor: pointer;
+}
+.bw-tab.on { color: #fff; background: #5a6178; border-color: #8e96ad #22252d #22252d #8e96ad; }
+.bw-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.bw-card {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  grid-template-rows: auto auto auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 6px;
+  text-align: left;
+  font-family: inherit;
+  color: #fff;
+  background: #3a3e4a;
+  border: 2px solid;
+  border-color: #5d6375 #1b1d23 #1b1d23 #5d6375;
+  cursor: pointer;
+}
+.bw-card:hover { background: #474c5b; }
+.bw-card:active { filter: brightness(0.9); }
+.bw-card.hidden { display: none; }
+.bw-card.poor { opacity: 0.7; }
+.bw-card.locked { opacity: 0.45; cursor: default; }
+.bw-card-icon { grid-row: 1 / 4; width: 32px; height: 32px; image-rendering: pixelated; }
+.bw-card-name { font-size: 0.85rem; }
+.bw-card-price { font-size: 0.8rem; text-shadow: 1px 1px 0 #000; }
+.bw-card-note { font-size: 0.68rem; color: #ff8a8a; min-height: 0.8em; }
+.bw-card-note:empty { min-height: 0; }
+.bw-card-desc { grid-column: 2; font-size: 0.66rem; color: #b9c2cf; }
+.bw-card.glint .bw-card-name { color: #d9b8ff; }
+.bw-card.owned { border-color: #5df06a #1b4a20 #1b4a20 #5df06a; opacity: 0.8; cursor: default; }
+.bw-tab-up { color: #9fe9ec; }
+.bw-shop-msg { margin-top: 8px; min-height: 1.2em; font-size: 0.85rem; color: #9fe89f; text-align: center; }
+.bw-shop-msg.bad { color: #ff8a8a; }
+
+/* the players' list (Tab, a tap on the board; the end of a match) */
+.bw-list {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -42%);
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: rgba(10, 12, 20, 0.82);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  text-shadow: 1px 1px 0 #000;
+}
+.bw-list-head { text-align: center; font-size: 1.25rem; letter-spacing: 1px; margin-bottom: 8px; color: #ffd23c; }
+.bw-list-rows { display: flex; flex-direction: column; gap: 2px; }
+.bw-row { display: flex; align-items: center; gap: 6px; font-size: 0.86rem; padding: 2px 4px; }
+.bw-row.me { background: rgba(255, 255, 255, 0.1); }
+.bw-row.out { opacity: 0.5; }
+.bw-row-head { color: #9aa3b2; font-size: 0.72rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.bw-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-row-name .bw-team-dot { display: inline-block; vertical-align: -1px; }
+.bw-row-n { width: 48px; text-align: right; }
+.bw-row-watch { font-size: 0.72rem; color: #9aa3b2; margin-top: 4px; }
+.bw-list-foot { margin-top: 8px; font-size: 0.78rem; color: #cfd8e3; text-align: center; }
+
+/* BedWars: no hunger bar (it never runs down), no Build Ground bar */
+body.bedwars .hud .hunger { display: none !important; }
+
+body.mobile .bw-board { width: 150px; padding: 5px 7px 6px; }
+body.mobile .bw-board-title { font-size: 0.85rem; }
+body.mobile .bw-team, body.mobile .bw-board-phase { font-size: 0.72rem; }
+body.mobile .bw-board-hint { display: none; }
+body.mobile .bw-feed { width: 190px; }
+body.mobile .bw-feed-line { font-size: 0.66rem; }
+body.mobile .bw-title-big { font-size: 2.2rem; }
+body.mobile .bw-title-small { font-size: 0.85rem; }
+body.mobile .bw-death-big { font-size: 2.2rem; }
+body.mobile .bw-shop-btn { font-size: 0.85rem; padding: 8px 14px 7px; }
+body.mobile .bw-board-gens, body.mobile .bw-board-mine { font-size: 0.6rem; }
+body.mobile .bw-list { max-height: calc(100vh - 90px); padding: 8px; }
+body.mobile .bw-row { font-size: 0.72rem; }
+body.mobile .bw-row-n { width: 38px; }
+
+@keyframes bw-pop {
+  from { transform: translateX(-50%) scale(1.6); opacity: 0; }
+  to { transform: translateX(-50%) scale(1); opacity: 1; }
+}
+@keyframes bw-in {
+  from { transform: translateX(20px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}

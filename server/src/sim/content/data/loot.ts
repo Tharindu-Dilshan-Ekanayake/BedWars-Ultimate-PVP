@@ -13,8 +13,6 @@ import { CIRCUIT_LOOT } from './circuits.ts'
 import { DRIFT_LOOT } from './drift.ts'
 import { AUTUMN_LOOT } from './autumn.ts'
 import { SKY_LOOT } from './skylands.ts'
-import { ONEBLOCK_LOOT } from './oneblock.ts'
-import { TOWNSFOLK_LOOT } from './townsfolk.ts'
 
 /** the same item, with a chance */
 const seedRolls = (item: string, rolls: number, chance: number) => Array.from({ length: rolls }, () => ({ item, chance }))
@@ -25,8 +23,6 @@ export const LOOT: LootTable[] = [
   ...DRIFT_LOOT,
   ...AUTUMN_LOOT,
   ...SKY_LOOT,
-  ...ONEBLOCK_LOOT,
-  ...TOWNSFOLK_LOOT,
   // blocks
   { id: 'drop/dirt', entries: [{ item: 'dirt' }] },
   { id: 'drop/cobblestone', entries: [{ item: 'cobblestone' }] },
@@ -69,117 +65,5 @@ export const LOOT: LootTable[] = [
   // Java: 2-5 carrots / potatoes from a ripe crop; beetroot gives 1 and some seeds back
   { id: 'blocks/carrots_ripe', entries: [{ item: 'carrot', min: 2, max: 5 }] },
   { id: 'blocks/potatoes_ripe', entries: [{ item: 'potato', min: 2, max: 5 }] },
-  { id: 'blocks/beetroots_ripe', entries: [{ item: 'beetroot' }, { item: 'beetroot_seeds', min: 1, max: 3 }] },
-
-  // mobs
-  { id: 'mobs/zombie', entries: [{ item: 'rotten_flesh', min: 0, max: 2 }] },
-  { id: 'mobs/skeleton', entries: [{ item: 'bone', min: 0, max: 2 }] },
-  { id: 'mobs/boomer', entries: [{ item: 'gunpowder', min: 0, max: 2 }] },
-  { id: 'mobs/cow', entries: [{ item: 'beef', min: 1, max: 3 }, { item: 'leather', min: 0, max: 2 }] },
-  { id: 'mobs/pig', entries: [{ item: 'porkchop', min: 1, max: 3 }] },
-  { id: 'mobs/sheep', entries: [{ item: 'mutton', min: 1, max: 2 }, { item: 'white_wool', min: 1, max: 1 }] },
-  // content phase 6
-  { id: 'mobs/chicken', entries: [{ item: 'raw_chicken' }, { item: 'feather', min: 0, max: 2 }] },
-  { id: 'mobs/deer', entries: [{ item: 'venison', min: 1, max: 3 }, { item: 'leather', min: 0, max: 1 }] },
-  { id: 'mobs/wolf', entries: [{ item: 'bone', min: 0, max: 1, chance: 0.2 }] },
-  { id: 'mobs/cat', entries: [{ item: 'string', min: 0, max: 2 }] },
-  { id: 'mobs/horse', entries: [{ item: 'leather', min: 0, max: 2 }] },
-  { id: 'mobs/spider', entries: [{ item: 'string', min: 0, max: 2 }, { item: 'spider_eye', chance: 0.33 }] },
-  { id: 'mobs/gloop', entries: [{ item: 'gel', min: 0, max: 1, chance: 0.5 }] },
-  { id: 'mobs/small_gloop', entries: [{ item: 'gel', min: 0, max: 2 }] },
-  { id: 'mobs/mummy', entries: [{ item: 'rotten_flesh', min: 0, max: 2 }, { item: 'paper', chance: 0.25 }] },
-  { id: 'mobs/frost_skeleton', entries: [{ item: 'bone', min: 0, max: 2 }, { item: 'arrow', min: 0, max: 2 }] },
-
-  // content phase 7: what the structures' chests hold (rolled once, when a chest is first opened)
-  {
-    id: 'chests/watchtower',
-    entries: [
-      { item: 'bread', min: 1, max: 3, chance: 0.7 },
-      { item: 'arrow', min: 2, max: 8, chance: 0.6 },
-      { item: 'iron_ingot', min: 1, max: 3, chance: 0.6 },
-      { item: 'coal', min: 2, max: 6, chance: 0.6 },
-      { item: 'torch', min: 2, max: 6, chance: 0.5 },
-      { item: 'apple', min: 1, max: 3, chance: 0.4 },
-      { item: 'bow', chance: 0.2, enchant: 12 },
-      { item: 'iron_helmet', chance: 0.1, pool: 'armour' },
-      { item: 'iron_boots', chance: 0.1, pool: 'armour' },
-      { item: 'ruby', min: 1, max: 2, chance: 0.1 }
-    ]
-  },
-  {
-    id: 'chests/camp',
-    entries: [
-      { item: 'cooked_venison', min: 1, max: 3, chance: 0.6 },
-      { item: 'bread', min: 1, max: 2, chance: 0.6 },
-      { item: 'string', min: 1, max: 3, chance: 0.45 },
-      { item: 'oak_sapling', min: 1, max: 3, chance: 0.45 },
-      { item: 'apple', min: 1, max: 2, chance: 0.45 },
-      { item: 'coal', min: 1, max: 4, chance: 0.5 },
-      { item: 'leather', min: 1, max: 3, chance: 0.3 },
-      { item: 'saddle', chance: 0.15 },
-      { item: 'stone_axe', chance: 0.3, pool: 'axe' },
-      { item: 'iron_axe', chance: 0.12, pool: 'axe' },
-      { item: 'mushroom_stew', chance: 0.2 }
-    ]
-  },
-  {
-    id: 'chests/shrine',
-    entries: [
-      { item: 'gold_ingot', min: 2, max: 5, chance: 0.75 },
-      { item: 'bone', min: 2, max: 6, chance: 0.6 },
-      { item: 'rotten_flesh', min: 2, max: 5, chance: 0.5 },
-      { item: 'paper', min: 1, max: 3, chance: 0.5 },
-      { item: 'gunpowder', min: 1, max: 3, chance: 0.45 },
-      { item: 'ruby', min: 1, max: 3, chance: 0.4 },
-      { item: 'diamond', min: 1, max: 2, chance: 0.15 },
-      { item: 'golden_helmet', chance: 0.12, pool: 'gold_armour', enchant: 18 },
-      { item: 'golden_boots', chance: 0.12, pool: 'gold_armour', enchant: 18 },
-      { item: 'book', chance: 0.3, enchant: 24 }
-    ]
-  },
-  {
-    id: 'chests/stilt_hut',
-    entries: [
-      { item: 'toadstool', min: 1, max: 3, chance: 0.6 },
-      { item: 'button_mushroom', min: 1, max: 3, chance: 0.6 },
-      { item: 'gel', min: 1, max: 3, chance: 0.55 },
-      { item: 'bone_meal', min: 2, max: 5, chance: 0.5 },
-      { item: 'string', min: 1, max: 3, chance: 0.4 },
-      { item: 'glimmer_dust', min: 1, max: 4, chance: 0.4 },
-      { item: 'mushroom_stew', chance: 0.3 },
-      { item: 'bowl', min: 1, max: 2, chance: 0.3 }
-    ]
-  },
-  {
-    id: 'chests/snow_hut',
-    entries: [
-      { item: 'cooked_venison', min: 1, max: 3, chance: 0.7 },
-      { item: 'leather', min: 1, max: 3, chance: 0.6 },
-      { item: 'coal', min: 2, max: 6, chance: 0.6 },
-      { item: 'torch', min: 2, max: 5, chance: 0.5 },
-      { item: 'string', min: 1, max: 3, chance: 0.4 },
-      { item: 'iron_ingot', min: 1, max: 3, chance: 0.45 },
-      { item: 'leather_chestplate', chance: 0.25, pool: 'leather', enchant: 8 },
-      { item: 'leather_boots', chance: 0.25, pool: 'leather', enchant: 8 }
-    ]
-  },
-  {
-    id: 'chests/vault',
-    entries: [
-      { item: 'iron_ingot', min: 1, max: 5, chance: 0.7 },
-      { item: 'bread', min: 1, max: 3, chance: 0.5 },
-      { item: 'bone', min: 1, max: 5, chance: 0.5 },
-      { item: 'gold_ingot', min: 1, max: 3, chance: 0.4 },
-      { item: 'gunpowder', min: 1, max: 4, chance: 0.4 },
-      { item: 'string', min: 1, max: 4, chance: 0.4 },
-      { item: 'book', min: 1, max: 2, chance: 0.3 },
-      { item: 'book', chance: 0.25, enchant: 30 },
-      { item: 'glimmer_dust', min: 2, max: 6, chance: 0.3 },
-      { item: 'bucket', chance: 0.25 },
-      { item: 'bronze_ingot', min: 1, max: 3, chance: 0.2 },
-      { item: 'ruby', chance: 0.2 },
-      { item: 'diamond', min: 1, max: 2, chance: 0.15 },
-      { item: 'iron_pickaxe', chance: 0.12, enchant: 16 }
-    ]
-  }
+  { id: 'blocks/beetroots_ripe', entries: [{ item: 'beetroot' }, { item: 'beetroot_seeds', min: 1, max: 3 }] }
 ]

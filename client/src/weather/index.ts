@@ -15,8 +15,6 @@
 import * as THREE from 'three'
 import { weatherAt, precipAt, strikeBetween, strikeRoll, type Weather as WeatherNow, type Precip } from '../../../server/src/sim/weather.ts'
 import { HEIGHT } from '../../../server/src/sim/constants.ts'
-import { GEN_GROUND } from '../../../server/src/sim/gens.ts'
-import { GROUND_LOOK_SEED } from '../../../server/src/sim/ground.ts'
 import { quality, type Quality } from '../bloxity/quality'
 import type { EventWeather } from '../../../server/src/sim/knobs.ts'
 
@@ -113,7 +111,7 @@ void main() {
   float flake = mix(1.0 - smoothstep(0.3, 1.0, length(q)), 1.0 - step(0.78, max(abs(q.x), abs(q.y))), uSquare);
   float a = mix(streak, flake, uSnow) * uAlpha * vFade;
   if (a < 0.01) discard;
-  // each flake one of four colours (all four the same for rain, snow and an island's flakes)
+  // each flake one of four colours (all four the same for rain and snow)
   float pick = floor(vR * 4.0);
   vec3 col = pick < 1.0 ? uColor : pick < 2.0 ? uColor1 : pick < 3.0 ? uColor2 : uColor3;
   gl_FragColor = vec4(col, a);
@@ -269,13 +267,6 @@ export default class Weather {
   /** what is shown here: rain and snow 0..1 (they ease in and out as the player walks into a desert or onto snow) */
   rain = 0
   snow = 0
-  /**
-   * One Block (main.ts sets it near the island): its phase's flakes drifting down whatever the weather
-   * (snow, petals, ash, spores: their colour, 0..1), and a dry phase (no rain)
-   */
-  readonly isle = { color: new THREE.Color(1, 1, 1), amount: 0, dry: false }
-  /** the island's flakes shown now (eased like the rest) */
-  flakes = 0
   /** for the sky */
   readonly sky: SkyWeather = { overcast: 0, storm: 0, flash: 0 }
   private lastTime = NaN
@@ -294,14 +285,13 @@ export default class Weather {
   private eventLook: FlakeLook | null = null
 
   /**
-   * Every frame. `active`: in a world under an open sky realm (not on the title, the Cinderlands or the
-   * Drift); `eyeInAir`: not under water or in lava (no drops then).
+   * Every frame. `active`: playing in a world; `eyeInAir`: not under water or in lava (no drops then).
    */
   update(dt: number, frameMs: number, time: number, world: TopsWorld, active: boolean, eyeInAir: boolean) {
     const now = this.now
     if (!active) {
       now.rain = now.storm = 0
-      this.rain = this.snow = this.flakes = this.eventFlakes = 0
+      this.rain = this.snow = this.eventFlakes = 0
       this.sky.overcast = this.sky.storm = this.sky.flash = 0
       this.drops.visible = this.bolt.visible = false
       this.lastTime = NaN
@@ -314,8 +304,7 @@ export default class Weather {
     } else weatherAt(world.seed, time, now)
     if ((this.precipTimer -= dt) <= 0) {
       this.precipTimer = 0.5
-      // (Build Ground: rain or snow by its one climate, the one its grass is coloured by: voxel/worker.ts)
-      this.precip = this.force?.precip ?? precipAt(world.genVersion === GEN_GROUND ? GROUND_LOOK_SEED : world.seed, cam.x, cam.y, cam.z, world.genVersion)
+      this.precip = this.force?.precip ?? precipAt(world.seed, cam.x, cam.y, cam.z, world.genVersion)
     }
     // an event's rain: rain everywhere it can (snow on snowy ground), never a storm of its own
     const ev = this.force ? 'none' : this.event
@@ -324,18 +313,15 @@ export default class Weather {
     if (evLook) this.eventLook = evLook
     // ease towards what falls here (about 3 s)
     const k = Math.min(1, dt * 0.7)
-    const dry = this.isle.dry
     const wet = this.precip === 'rain' || (ev === 'rain' && this.precip === 'none')
-    this.rain += ((wet && !dry ? now.rain : 0) - this.rain) * k
-    this.snow += ((this.precip === 'snow' && !dry ? now.rain : 0) - this.snow) * k
-    this.flakes += (this.isle.amount - this.flakes) * k
+    this.rain += ((wet ? now.rain : 0) - this.rain) * k
+    this.snow += ((this.precip === 'snow' ? now.rain : 0) - this.snow) * k
     this.eventFlakes += ((evLook ? evLook.amount : 0) - this.eventFlakes) * k
     if (this.rain < 0.002) this.rain = 0
     if (this.snow < 0.002) this.snow = 0
-    if (this.flakes < 0.002) this.flakes = 0
     if (this.eventFlakes < 0.002) this.eventFlakes = 0
     // the sky: grey wherever it rains in the world (lighter over dry land)
-    this.sky.overcast = now.rain * (this.precip === 'none' || dry ? 0.55 : 1)
+    this.sky.overcast = now.rain * (this.precip === 'none' ? 0.55 : 1)
     this.sky.storm = now.storm
 
     // lightning
@@ -355,14 +341,13 @@ export default class Weather {
 
     // the drops (an event's flakes over everything else: one kind of drop is drawn at a time)
     const evOn = this.eventFlakes > 0 && !!this.eventLook
-    const amount = evOn ? this.eventFlakes : Math.max(this.rain, this.snow, this.flakes)
+    const amount = evOn ? this.eventFlakes : Math.max(this.rain, this.snow)
     this.drops.visible = eyeInAir && amount > 0.01
     if (!this.drops.visible) return
     const look = LOOK[quality.get().name]
     const u = this.uniforms
     const fl = evOn ? this.eventLook! : null
-    const flaky = !!fl || (this.flakes > this.snow && this.flakes > this.rain)
-    const snowy = flaky || this.snow > this.rain
+    const snowy = !!fl || this.snow > this.rain
     u.uSnow.value = snowy ? 1 : 0
     u.uRise.value = fl?.rise ? 1 : 0
     u.uSize.value = fl ? fl.size : 1
@@ -378,7 +363,7 @@ export default class Weather {
     // lit by the day (main.ts gives the sky's daylight through `light`; embers glow at night too)
     const lit = fl?.glow ? 1 : this.light + this.sky.flash * 0.6
     if (fl) for (let i = 0; i < 4; i++) flakeColors[i].setHex(fl.colors[i]).multiplyScalar(lit)
-    else for (let i = 0; i < 4; i++) flakeColors[i].copy(flaky ? this.isle.color : snowy ? SNOW_COLOR : RAIN_COLOR).multiplyScalar(lit)
+    else for (let i = 0; i < 4; i++) flakeColors[i].copy(snowy ? SNOW_COLOR : RAIN_COLOR).multiplyScalar(lit)
     u.uColor.value.copy(flakeColors[0])
     u.uColor1.value.copy(flakeColors[1])
     u.uColor2.value.copy(flakeColors[2])

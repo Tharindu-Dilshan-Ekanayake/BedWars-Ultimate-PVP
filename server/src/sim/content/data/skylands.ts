@@ -5,8 +5,8 @@
  * 2026-12-14). The realm itself: sim/skylands.ts.
  */
 import { B, RENDER_CROSS } from '../ids.ts'
-import { cube, storageRecipes } from '../templates.ts'
-import type { BlockData, ItemData, LootTable, RecipeData } from '../types.ts'
+import { cube } from '../templates.ts'
+import type { BlockData, ItemData, LootTable } from '../types.ts'
 
 export const SKY_BLOCKS: BlockData[] = [
   { id: B.skystone, name: 'skystone', faces: cube('skystone'), hardness: 1.5, tool: 'pickaxe', requires: 'wood', sound: 'stone' },
@@ -22,27 +22,6 @@ export const SKY_BLOCKS: BlockData[] = [
 
 export const SKY_ITEMS: ItemData[] = [{ id: 'skymond', name: 'Skymond', category: 'misc' }]
 
-export const SKY_RECIPES: RecipeData[] = [
-  { id: 'sky_gate', type: 'shaped', pattern: ['OFO', 'FDF', 'OFO'], key: { O: 'obsidian', F: 'feather', D: 'diamond' }, result: { item: 'sky_gate' }, category: 'misc' },
-  { id: 'skystone_bricks', type: 'shaped', pattern: ['SS', 'SS'], key: { S: 'skystone' }, result: { item: 'skystone_bricks', count: 4 } },
-  ...storageRecipes('skymond', 'skymond_block')
-]
-
 export const SKY_LOOT: LootTable[] = [
-  { id: 'drop/skymond', entries: [{ item: 'skymond' }] },
-  {
-    // a shrine on the bigger islands (sim/skylands.ts)
-    id: 'chests/sky_shrine',
-    entries: [
-      { item: 'skymond', min: 1, max: 3, chance: 0.7 },
-      { item: 'feather', min: 3, max: 8 },
-      { item: 'diamond', min: 1, max: 2, chance: 0.35 },
-      { item: 'gold_ingot', min: 2, max: 5, chance: 0.6 },
-      { item: 'glider_wings', chance: 0.12 },
-      { item: 'potion_feather_fall', chance: 0.3 },
-      { item: 'gilded_apple', chance: 0.15 },
-      { item: 'book', chance: 0.35, enchant: 26 },
-      { item: 'apple', min: 2, max: 5, chance: 0.6 }
-    ]
-  }
+  { id: 'drop/skymond', entries: [{ item: 'skymond' }] }
 ]

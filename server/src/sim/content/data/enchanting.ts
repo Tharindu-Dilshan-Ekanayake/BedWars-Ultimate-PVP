@@ -6,7 +6,7 @@
  */
 import { B, RENDER_SHAPE } from '../ids.ts'
 import { column } from '../templates.ts'
-import type { BlockData, ItemData, RecipeData } from '../types.ts'
+import type { BlockData, ItemData } from '../types.ts'
 
 /** see-through shapes: light passes, neighbours stay drawn */
 const shaped = { render: RENDER_SHAPE, opaque: false, lightOpacity: 0 }
@@ -60,9 +60,3 @@ export const ENCHANTING_BLOCKS: BlockData[] = [
 ]
 
 export const ENCHANTING_ITEMS: ItemData[] = [{ id: 'enchanted_book', name: 'Enchanted Book', category: 'misc', stack: 1 }]
-
-export const ENCHANTING_RECIPES: RecipeData[] = [
-  { id: 'enchanting_altar', type: 'shaped', pattern: [' K ', 'ZDZ', 'OOO'], key: { K: 'book', Z: 'azurite', D: 'diamond', O: 'obsidian' }, result: { item: 'enchanting_altar' }, category: 'misc' },
-  { id: 'anvil', type: 'shaped', pattern: ['BBB', ' B ', 'III'], key: { B: 'iron_block', I: 'iron_ingot' }, result: { item: 'anvil' }, category: 'misc' },
-  { id: 'grindstone', type: 'shaped', pattern: ['TCT', 'P P'], key: { T: 'stick', C: 'smooth_stone', P: '#planks' }, result: { item: 'grindstone' }, category: 'misc' }
-]

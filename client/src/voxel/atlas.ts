@@ -37,9 +37,6 @@ atlasTexture.flipY = false
  * here in slices of a few milliseconds, and paintAtlas finishes at once whatever is left when something
  * needs all the pixels first (the land's cutout tiles).
  */
-let resolveAtlas: () => void = () => {}
-/** Resolves when every tile is drawn. */
-export const atlasReady: Promise<void> = new Promise<void>(resolve => (resolveAtlas = resolve))
 let atlasStep = 0
 let atlasDone = false
 /** the terrain worker is painting the atlas (its answer not in yet) */
@@ -61,7 +58,6 @@ const atlasFinished = (fromCache = false) => {
   // (boot timeline: when the last block picture was painted)
   performance.mark('mb:atlas')
   atlasTexture.needsUpdate = true
-  resolveAtlas()
   // painted (not loaded): kept on the device for the next launch, a little later, off the busy moments
   if (!fromCache && atlasCacheOn) setTimeout(() => void saveAtlasCache(ATLAS_TILES, ctx.getImageData(0, 0, ATLAS_SIZE, ATLAS_SIZE).data), 4000)
 }
@@ -372,7 +368,6 @@ export const blockIcon = (block: number, name: string): string | null => {
   }
 }
 
-export { canvas as atlasCanvas }
 
 /** the tiles with see-through pixels (atlasPaint.ts cutoutOf), every tile painted first */
 let cutCache: Uint8Array | null = null

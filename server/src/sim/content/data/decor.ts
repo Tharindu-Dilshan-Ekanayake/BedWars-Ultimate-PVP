@@ -14,7 +14,7 @@
  * A wall block's side is the side of the block it hangs on (0 n, 1 e, 2 s, 3 w), like ladders.
  */
 import { B, RENDER_SHAPE } from '../ids.ts'
-import type { BlockData, ItemData, RecipeData } from '../types.ts'
+import type { BlockData, ItemData } from '../types.ts'
 import { bedHalf } from '../templates.ts'
 import { COLORS } from './building.ts'
 import { STONE_BASE } from '../building-templates.ts'
@@ -256,43 +256,6 @@ export const MODERN_BLOCKS: BlockData[] = [
   { id: modernId(29), name: 'framed_glass', faces: cube('framed_glass'), opaque: false, cullSame: true, hardness: 0.4, loot: null, sound: 'glass' },
   { id: modernId(29, 13), name: 'framed_glass_pane', faces: cube('framed_glass'), ...shaped, shape: { kind: 'pane' }, hardness: 0.4, loot: null, sound: 'glass' }
 ]
-export const MODERN_RECIPES: RecipeData[] = [
-  { id: 'white_plaster', type: 'shaped', pattern: ['SB', 'BS'], key: { S: 'sand', B: 'bone_meal' }, result: { item: 'white_plaster', count: 4 }, category: 'building' },
-  { id: 'concrete_panels', type: 'shaped', pattern: ['CS', 'SC'], key: { C: 'light_gray_concrete', S: 'smooth_stone' }, result: { item: 'concrete_panels', count: 4 }, category: 'building' },
-  { id: 'dark_metal_panels', type: 'shaped', pattern: ['C', 'I', 'C'], key: { C: 'black_concrete', I: 'iron_ingot' }, result: { item: 'dark_metal_panels', count: 3 }, category: 'building' },
-  { id: 'wood_slats', type: 'shaped', pattern: ['SSS', 'PPP'], key: { S: 'stick', P: '#planks' }, result: { item: 'wood_slats', count: 4 }, category: 'building' },
-  { id: 'marble_tiles', type: 'shaped', pattern: ['MM', 'MM'], key: { M: 'polished_marble' }, result: { item: 'marble_tiles', count: 4 }, category: 'building' },
-  { id: 'terrazzo', type: 'shapeless', ingredients: ['marble', 'granite', 'limestone', 'gravel'], result: { item: 'terrazzo', count: 4 }, category: 'building' },
-  { id: 'slate_tiles', type: 'shaped', pattern: ['BG', 'GB'], key: { B: 'polished_basalt', G: 'gravel' }, result: { item: 'slate_tiles', count: 4 }, category: 'building' },
-  { id: 'travertine', type: 'shaped', pattern: ['LL', 'LL'], key: { L: 'polished_limestone' }, result: { item: 'travertine', count: 4 }, category: 'building' },
-  { id: 'framed_glass', type: 'shaped', pattern: ['GGG', 'GNG', 'GGG'], key: { G: 'glass', N: 'iron_nugget' }, result: { item: 'framed_glass', count: 8 }, category: 'building' },
-  { id: 'framed_glass_pane', type: 'shaped', pattern: ['GGG', 'GGG'], key: { G: 'framed_glass' }, result: { item: 'framed_glass_pane', count: 16 }, category: 'building' }
-]
 
 /** the coloured beds are items that place their foot half (like the red bed) */
 export const DECOR_ITEMS: ItemData[] = BED_COLORS.map((c, slot) => ({ id: `${c}_bed`, name: `${title(c)} Bed`, category: 'misc' as const, stack: 1 as const, places: colorBedId(slot, false, 2) }))
-
-export const DECOR_RECIPES: RecipeData[] = [
-  ...MODERN_RECIPES,
-  ...WOODS.flatMap((w): RecipeData[] => {
-    const P = `${w.id}_planks`
-    return [
-      { id: `${w.id}_chair`, type: 'shaped', pattern: ['P  ', 'PPP', 'S S'], key: { P, S: 'stick' }, result: { item: `${w.id}_chair`, count: 2 }, category: 'misc' },
-      { id: `${w.id}_table`, type: 'shaped', pattern: ['PPP', 'S S'], key: { P, S: 'stick' }, result: { item: `${w.id}_table` }, category: 'misc' }
-    ]
-  }),
-  { id: 'sign', type: 'shaped', pattern: ['PPP', 'PPP', ' S '], key: { P: '#planks', S: 'stick' }, result: { item: 'sign', count: 3 }, category: 'misc' },
-  ...PAINTINGS.map(([p, dye]): RecipeData => ({ id: `${p}_painting`, type: 'shapeless', ingredients: ['paper', 'stick', dye], result: { item: `${p}_painting` }, category: 'misc' })),
-  ...BIG_PAINTINGS.map(([p, dye]): RecipeData => ({ id: `${p}_big_painting`, type: 'shapeless', ingredients: ['paper', 'paper', 'paper', 'stick', 'stick', dye], result: { item: `${p}_big_painting` }, category: 'misc' })),
-  ...COLORS.map((c): RecipeData => ({ id: `${c}_banner`, type: 'shaped', pattern: ['WWW', 'WWW', ' S '], key: { W: `${c}_wool`, S: 'stick' }, result: { item: `${c}_banner` }, category: 'misc' })),
-  // lights
-  ...LAMP_COLORS.map((c): RecipeData => ({ id: `${c}_table_lamp`, type: 'shaped', pattern: ['W', 'T', 'I'], key: { W: `${c}_wool`, T: 'torch', I: 'iron_ingot' }, result: { item: `${c}_table_lamp` }, category: 'misc' })),
-  { id: 'floor_lamp', type: 'shaped', pattern: ['WTW', ' S ', ' I '], key: { W: 'white_wool', T: 'torch', S: 'stick', I: 'iron_ingot' }, result: { item: 'floor_lamp' }, category: 'misc' },
-  { id: 'lamp_post', type: 'shaped', pattern: ['I', 'I', 'I'], key: { I: 'iron_ingot' }, result: { item: 'lamp_post', count: 6 }, category: 'misc' },
-  { id: 'street_lamp', type: 'shaped', pattern: ['III', 'GTG', ' I '], key: { I: 'iron_ingot', G: 'glass', T: 'torch' }, result: { item: 'street_lamp' }, category: 'misc' },
-  { id: 'garden_lamp', type: 'shaped', pattern: ['G', 'T', 'C'], key: { G: 'glass', T: 'torch', C: 'cobblestone' }, result: { item: 'garden_lamp', count: 2 }, category: 'misc' },
-  { id: 'chandelier', type: 'shaped', pattern: [' C ', 'WGW'], key: { C: 'chain', W: 'white_candle', G: 'gold_ingot' }, result: { item: 'chandelier' }, category: 'misc' },
-  { id: 'wall_lamp', type: 'shapeless', ingredients: ['iron_ingot', 'glass', 'torch'], result: { item: 'wall_lamp', count: 2 }, category: 'misc' },
-  // coloured beds: that wool on planks (the red bed takes white wool: recipes.ts)
-  ...BED_COLORS.map((c): RecipeData => ({ id: `${c}_bed`, type: 'shaped', pattern: ['WWW', 'PPP'], key: { W: `${c}_wool`, P: '#planks' }, result: { item: `${c}_bed` }, category: 'misc' }))
-]

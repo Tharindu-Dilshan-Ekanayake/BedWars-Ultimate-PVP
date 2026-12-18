@@ -12,7 +12,7 @@
  */
 import { B, SOLID } from './blocks.ts'
 import { CHUNK, HEIGHT } from './constants.ts'
-import { GEN_VOID } from './gens.ts'
+import { GEN_BEDWARS, GEN_LOBBY } from './gens.ts'
 import type { GenOptions } from './worldgen.ts'
 
 export const CHUNK_VOLUME = CHUNK * CHUNK * HEIGHT
@@ -81,11 +81,11 @@ export class VoxelWorld {
     this.generate = opts.generate ?? null
     this.gen = opts.gen ?? {}
     this.maxChunks = opts.maxChunks ?? 1024
-    this.voidWorld = this.gen.version === GEN_VOID
+    this.voidWorld = this.gen.version === GEN_BEDWARS || this.gen.version === GEN_LOBBY
     this.below = this.voidWorld ? B.air : B.bedrock
   }
 
-  /** a One Block world (worldgen GEN_VOID): nothing under y = 0, things fall through */
+  /** a BedWars or lobby world (GEN_BEDWARS, GEN_LOBBY): nothing under y = 0, things fall through */
   readonly voidWorld: boolean
   /** what is under y = 0: bedrock, or air in a void world */
   private readonly below: number
@@ -271,6 +271,20 @@ export class VoxelWorld {
       this.applyChunkEdits(key, data)
       this.heightmaps.delete(key)
     }
+  }
+
+  /**
+   * Forget every edit: the world as made again (a BedWars map set up for the next match). The chunks in
+   * memory go too and are made again when next read (only a world with a generator: the server's).
+   */
+  clearEdits() {
+    this.chunkEdits.clear()
+    this.editCount = 0
+    this.chunks.clear()
+    this.heightmaps.clear()
+    this.access.clear()
+    this.lastKey = -1
+    this.lastData = null
   }
 
   /** Forget one chunk's edits (a browser that streams them from the server, chunk out of range). */

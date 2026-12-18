@@ -16,6 +16,9 @@ export type ChatLine = {
   from: string
   name: string
   text: string
+  /** BedWars: the name in the sender's team colour; team: only their team was told (a line begun with !) */
+  c?: string
+  team?: boolean
 }
 
 /**

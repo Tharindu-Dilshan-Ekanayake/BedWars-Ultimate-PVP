@@ -12,8 +12,6 @@
  */
 import { BLOCK_DATA, BLOCK_LIMIT, type ShapeKind } from './content/index.ts'
 import { B } from './content/ids.ts'
-
-export const SHAPE_NONE = 0
 export const KIND_CODE: Record<ShapeKind, number> = {
   stairs: 1,
   slab: 2,
@@ -152,8 +150,6 @@ for (const b of BLOCK_DATA) {
     TURN_COUNT[b.id] = b.turn.count
   }
 }
-/** the id a turning cube takes when the player looks along `facing` (any other block: itself) */
-export const turnedId = (id: number, facing: number) => (TURN_FIRST[id] < 0 ? id : TURN_FIRST[id] + (TURN_COUNT[id] === 2 ? facing & 1 : facing))
 
 /** the other parts of model block `id` at (x, y, z) into `out`: x, y, z, id each (no allocation) */
 export const modelParts = (id: number, x: number, y: number, z: number, out: number[]) => {
@@ -170,28 +166,9 @@ export const modelParts = (id: number, x: number, y: number, z: number, out: num
   for (let p = 0, k = 0; k < cells.length; p++, k += 3) if (p !== part) out.push(ax + cells[k], ay + cells[k + 1], az + cells[k + 2], first + p)
 }
 
-/** a sign (standing or on a wall): it can be written on (sim/signs.ts) */
-export const isSign = (id: number) => SHAPE_KIND[id] === KIND_CODE.sign || SHAPE_KIND[id] === KIND_CODE.wall_sign
-
 /** 2 x 2 paintings (data/decor.ts): the part of each block (0 bottom left, 1 bottom right, 2 top left, 3 top right, seen from the front); -1 = none */
 export const BIG_PART = new Int8Array(BLOCK_LIMIT).fill(-1)
 for (const b of BLOCK_DATA) if (b?.name.endsWith('_big_painting')) BIG_PART[b.id] = ((b.id - B.big_painting_0) >> 2) & 3
-
-/** the other three parts of 2 x 2 painting block `id` at (x, y, z) into `out`: x, y, z, id each (no allocation) */
-export const bigPaintingParts = (id: number, x: number, y: number, z: number, out: number[]) => {
-  out.length = 0
-  const part = BIG_PART[id]
-  if (part < 0) return
-  const [dx, dz] = DIRS[SHAPE_FACING[id]]
-  // to the right as seen by someone facing the wall
-  const rx = -dz
-  const rz = dx
-  const bx = x - rx * (part & 1)
-  const by = y - (part >> 1)
-  const bz = z - rz * (part & 1)
-  const first = id - part * 4
-  for (let p = 0; p < 4; p++) if (p !== part) out.push(bx + rx * (p & 1), by + (p >> 1), bz + rz * (p & 1), first + p * 4)
-}
 
 /** paintings and banners: they only hang on a wall (placed on the side clicked) */
 export const WALL_ONLY = new Uint8Array(BLOCK_LIMIT)
@@ -214,9 +191,6 @@ export const shapeVariant = (name: string, kind: number, facing: number, top: bo
   // (boxes that look the same every way have one facing only)
   VARIANTS.get(`${name}|0|${HAS_TOP.has(kind) && top ? 1 : 0}|0|0`) ??
   -1
-
-/** a door's half: family `name`, facing, upper half or not (closed); -1 if none */
-export const doorVariant = (name: string, facing: number, upper: boolean) => VARIANTS.get(`${name}|${facing}|0|${upper ? 1 : 0}|0`) ?? -1
 
 /**
  * content phase 11: what spark wire joins up with: 1 = everything that gives or takes power on any

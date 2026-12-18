@@ -1,7 +1,6 @@
 /**
  * The modern world (the user, 2026-12-16): roads and city things, modern building blocks, things for
- * inside a home, park and sport things, and cars to put on the roads (placed only, not driven). All in
- * the creative inventory's Modern tab (ui/creative). Textures are painted in code (voxel/textures.ts)
+ * inside a home, park and sport things, and cars to put on the roads (placed only, not driven). Textures are painted in code (voxel/textures.ts)
  * and shared where they can be: the block atlas has room for 1024 textures.
  *
  * Shaped things are boxes given as data (BlockData.boxes, shape kind 'boxes': sim/shapes.ts), for a
@@ -293,56 +292,3 @@ const carBlocks = (): BlockData[] =>
   )
 
 export const CITY_BLOCKS: BlockData[] = [...cubeBlocks(), ...doorBlocks(), ...thingBlocks(), ...carBlocks()]
-
-/** the Modern tab of the creative inventory, in this order */
-export const CITY_ITEMS: string[] = [
-  ...CARS.map(c => `${c}_car`),
-  ...PAINTED_CARS.map(c => `${c}_car`),
-  'asphalt',
-  'road_line',
-  'road_line_yellow',
-  'zebra_crossing',
-  'sidewalk',
-  'traffic_light',
-  'stop_sign',
-  'bus_stop_sign',
-  'bench',
-  'fire_hydrant',
-  'trash_bin',
-  'traffic_cone',
-  'road_barrier',
-  'office_window',
-  'mirror_glass',
-  'glass_door',
-  'glass_railing',
-  'steel_beam',
-  'corrugated_metal',
-  'roof_tiles',
-  'white_bricks',
-  'rolling_shutter',
-  'air_conditioner',
-  'solar_panel',
-  'grey_sofa',
-  'blue_sofa',
-  'television',
-  'computer',
-  'fridge',
-  'kitchen_counter',
-  'kitchen_sink',
-  'stove',
-  'washing_machine',
-  'wardrobe',
-  'toilet',
-  'bath_tiles',
-  'ceiling_light',
-  'swing',
-  'slide',
-  'fountain',
-  'football_goal',
-  'basketball_hoop',
-  'flower_box',
-  'white_picket_fence',
-  'rubber_floor',
-  'court_floor',
-  'court_line'
-]

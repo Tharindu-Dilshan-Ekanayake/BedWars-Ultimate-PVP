@@ -29,18 +29,16 @@ const NEVER_MS = 30000
 const FADE_MS = 350
 
 const TIPS = [
-  'Tip: everyone in your room builds on one big ground: team up and build a huge fort',
-  'Tip: everything built on the ground stays with the room, there the next time you come',
-  'Tip: Build Ground takes you through the gate, Lobby brings you back',
-  'Tip: the inventory has every block in the game',
-  'Tip: double-tap Jump to fly',
-  'Tip: sneak at an edge and you will not fall off',
-  'Tip: levers, buttons and pressure plates power doors, lamps and pistons',
-  'Tip: day and night take 10 minutes each: at night your lamps and lights shine',
-  'Tip: rails and a cart make a ride round the whole ground',
-  'Tip: chat with the other builders in your room',
-  'Tip: With Friends (in the Esc menu) makes a room of your own: only friends you invite come in',
-  'Tip: castle stone, towers and gates: a fort is a great first build'
+  'Tip: protect your bed: while it stands, you come back after every death',
+  'Tip: iron and gold pile up at your island\'s generator; diamonds on the side islands, jade in the middle',
+  'Tip: buy blocks, weapons and armour at your island\'s shop stand',
+  'Tip: team upgrades cost diamonds and help everyone on your team',
+  'Tip: cover your bed in wool, then glass or obsidian: blasts do not break glass or obsidian',
+  'Tip: a Bridge Egg lays a wool bridge, a Pop-up Tower builds a tower round you',
+  'Tip: lit TNT can be broken in time to put it out',
+  'Tip: start a chat line with ! to talk to your team only',
+  'Tip: a knockback stick throws enemies off the edge',
+  'Tip: hold Tab (on a phone: tap the board) to see everyone\'s kills and beds'
 ]
 
 export default class EnterScreen {
@@ -87,9 +85,7 @@ export default class EnterScreen {
   private stepShown = ''
   private readyFrames = 0
   private goneTimer: ReturnType<typeof setTimeout> | 0 = 0
-  /** called as it starts to fade (the player can move) */
-  onDone: (() => void) | null = null
-  /** also waited for before it goes (main.ts: the shaders compiled, a program a task, as the local lobby opens) */
+  /** also waited for before it goes (main.ts: the shaders compiled, a program a task, since the first frame) */
   waitFor: (() => boolean) | null = null
 
   private near() {
@@ -194,7 +190,6 @@ export default class EnterScreen {
       this.open = this.fading = false
       this.el.classList.add('hidden')
     }, FADE_MS)
-    this.onDone?.()
   }
 
   /** away at once (back to the title) */

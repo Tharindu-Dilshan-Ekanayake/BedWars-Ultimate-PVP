@@ -1,8 +1,6 @@
 /**
  * Colours for everything, and many more things to build with (the user, 2026-12-16: "colours for every
- * block, many items in the inventory, so players can build next-level beautiful things"). All of it in
- * the creative inventory (client/src/ui/creative): the Painted tab, the Home tab, the Garden tab, and the
- * Modern City tab for the street things.
+ * block, many items in the inventory, so players can build next-level beautiful things").
  *
  * Paint is a tint, not a texture: one light grey texture per material (painted planks, bricks, stucco,
  * stone bricks, a window frame, fabric...) is multiplied by one of the 16 paint colours (ids.ts
@@ -207,21 +205,3 @@ const GARDEN: Thing[] = [
 ]
 
 export const PAINT_BLOCKS: BlockData[] = [...materialBlocks(), ...kindBlocks(), ...thingBlocks(STREET_BASE, STREET), ...thingBlocks(GARDEN_BASE, GARDEN)]
-
-// ------------------------------------------------------------ the creative inventory's tabs (in this order)
-
-/** the Painted tab: material by material, each in its 16 colours */
-export const PAINTED_ITEMS: string[] = MATERIALS.flatMap(m => {
-  const kinds = [...(m.block('white') ? [(c: string) => m.block(c)] : []), ...(m.steps ? [(c: string) => `${m.prefix(c)}_stairs`, (c: string) => `${m.prefix(c)}_slab`] : []), ...(m.side ? [(c: string) => `${m.prefix(c)}_${m.side}`] : []), ...(!m.steps && !m.side ? [(c: string) => m.prefix(c)] : [])]
-  return kinds.flatMap(k => COLORS.map(c => k(c)))
-})
-/** the Home tab: each kind in its colours */
-export const HOME_ITEMS: string[] = KINDS.filter(k => !/parasol|awning|neon/.test(k.name('white'))).flatMap(k => COLORS.filter(c => !k.only || k.only.includes(c)).map(c => k.name(c)))
-/** to the Modern City tab: the street things, awnings, neon signs */
-export const STREET_ITEMS: string[] = [
-  ...STREET.map(t => t.name),
-  ...COLORS.map(c => `${c}_awning`),
-  ...COLORS.map(c => `${c}_neon_sign`)
-]
-/** the Garden tab: hedges, paths, garden things, parasols */
-export const GARDEN_ITEMS: string[] = [...GARDEN.map(t => t.name), ...COLORS.map(c => `${c}_parasol`)]

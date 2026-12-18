@@ -9,11 +9,9 @@
  * Worker -> main: data {cx, cz, data}, mesh {cx, cz, vis} (a chunk's mesh is ready: its cave-culling
  *   table), region / patch (regions.ts)
  */
-import { generateChunk } from '../../../server/src/sim/worldgen.ts'
+import { chunkInMap, generateChunk, lookSeedOf } from '../../../server/src/sim/worldgen.ts'
 import { CHUNK_VOLUME, chunkKey, blockIndex } from '../../../server/src/sim/voxel.ts'
 import { CHUNK } from '../../../server/src/sim/constants.ts'
-import { GEN_GROUND } from '../../../server/src/sim/gens.ts'
-import { GROUND_LOOK_SEED, chunkInLayout } from '../../../server/src/sim/ground.ts'
 import { meshChunk, setCutoutTiles, setHideGrass, shapeOf } from './mesher'
 import { atlasPixels, cutoutOf, paintAllSteps } from './atlasPaint'
 import { sectionVisibility } from './sections'
@@ -42,7 +40,9 @@ let gen = 0
 /** world generation options: its generation version (1: worlds made before content phase 7) */
 let genOptions = { version: 1 }
 /** Build Ground: only the layout's chunks exist (main thread: voxel/index.ts) */
-let layoutOnly = false
+/** made worlds with a map (Build Ground, BedWars): only its chunks exist (null: every chunk), and the look of its grass */
+let inMap: ((cx: number, cz: number) => boolean) | null = null
+let lookSeed: number | null = null
 const data = new Map<number, Uint16Array>()
 const wanted = new Map<number, Want>()
 const meshed = new Set<number>()
@@ -116,7 +116,8 @@ self.onmessage = (e: MessageEvent<Msg>) => {
     seed = m.seed
     gen = m.gen
     genOptions = { version: m.version || 1 }
-    layoutOnly = genOptions.version === GEN_GROUND
+    inMap = chunkInMap(genOptions.version)
+    lookSeed = lookSeedOf(genOptions.version)
     data.clear()
     wanted.clear()
     meshed.clear()
@@ -230,7 +231,7 @@ const dist = (w: Want) => (w.cx - centreX) ** 2 + (w.cz - centreZ) ** 2
 /** a neighbour that is not part of the world (Build Ground: outside the layout, never loaded) is empty sky: ready */
 const neighboursReady = (cx: number, cz: number) => {
   for (let dz = -1; dz <= 1; dz++)
-    for (let dx = -1; dx <= 1; dx++) if (!data.has(chunkKey(cx + dx, cz + dz)) && (!layoutOnly || chunkInLayout(cx + dx, cz + dz))) return false
+    for (let dx = -1; dx <= 1; dx++) if (!data.has(chunkKey(cx + dx, cz + dz)) && (!inMap || inMap(cx + dx, cz + dz))) return false
   return true
 }
 
@@ -250,7 +251,7 @@ const generate = (key: number, w: Want) => {
 const mesh = (key: number, w: Want) => {
   const isFar = wantsFar(key, w)
   const flowers = !isFar && wants3d(key, w)
-  const r = meshChunk(layoutOnly ? GROUND_LOOK_SEED : seed, w.cx, w.cz, (dx, dz) => data.get(chunkKey(w.cx + dx, w.cz + dz)), isFar, flowers)
+  const r = meshChunk(lookSeed ?? seed, w.cx, w.cz, (dx, dz) => data.get(chunkKey(w.cx + dx, w.cz + dz)), isFar, flowers)
   // (the game thread compares shapes by this: a circuit's colour / light change is patched in place)
   if (r.opaque) r.opaque.shape = shapeOf(r.opaque)
   if (r.water) r.water.shape = shapeOf(r.water)

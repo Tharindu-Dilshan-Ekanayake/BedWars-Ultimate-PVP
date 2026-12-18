@@ -4,8 +4,8 @@
  * selected item: blocks as a small cube with their atlas faces, everything else (tools, food,
  * plants) as a pixel sprite with depth. Swings when mining / placing / using, dips when the item
  * changes, bobs when walking, lags a little behind the view. Drawing a bow pulls it in to the middle
- * (it trembles at full draw), a shield comes up in front, food goes to the mouth and bobs with each
- * bite. The off hand's item (a shield, a torch...) shows at the lower left, raised when blocking.
+ * (it trembles at full draw), food goes to the mouth and bobs with each bite. The off hand's item shows
+ * at the lower left.
  *
  * Drawn in the world's own pass (a second render call cost ~1.8 ms a frame on a slow phone for its one
  * or two draws): held in front of the eye and scaled so it keeps its own fixed field of view, drawn last
@@ -19,7 +19,7 @@ import { BLOCK_DEFS, BOX_TILES, FACE_TILES, LIGHT_EMIT, bedPartner, isBed, isBed
 import { HEIGHT } from '../../../server/src/sim/constants.ts'
 import { getItem } from '../items'
 import { HELD_SHARE, heldGlow } from '../voxel/heldLight'
-import { ITEM_REGISTRY } from '../../../server/src/sim/content/index.ts'
+
 import { CONNECT_GROUP, KIND_CODE, SHAPE_KIND, modelParts, shapeBoxes } from '../../../server/src/sim/shapes.ts'
 
 const FLAT_IN_HAND = new Set([KIND_CODE.ladder, KIND_CODE.pot, KIND_CODE.campfire, KIND_CODE.paper, KIND_CODE.door, KIND_CODE.pane, KIND_CODE.rail, KIND_CODE.lever, KIND_CODE.button, KIND_CODE.wire, KIND_CODE.skull])
@@ -76,6 +76,21 @@ const SLEEVE = 0x4d8fd6
 /** leaf / grass tints for held blocks (as in the inventory icons) */
 const TINT_RGB: Record<number, number> = { [TINT_GRASS]: 0x91bd59, [TINT_PLANT]: 0x91bd59, [TINT_FOLIAGE]: 0x77ab2f, [TINT_BIRCH]: 0x80a755, [TINT_SPRUCE]: 0x619961 }
 
+/**
+ * One 16 x 16 canvas that drawn icons are read back from (the held sprite is built from its pixels). Kept
+ * on the CPU (willReadFrequently): a plain canvas lives on the GPU, and reading it back stalled a phone's
+ * frame for about 100 ms the first time another player held a new item.
+ */
+let iconCtx: CanvasRenderingContext2D | null = null
+const iconReader = () => {
+  if (!iconCtx) {
+    const c = document.createElement('canvas')
+    c.width = c.height = 16
+    iconCtx = c.getContext('2d', { willReadFrequently: true })!
+  }
+  return iconCtx
+}
+
 /** stem: a sprite made from a block texture (torch, plant), held at its foot */
 type Item = { mesh: THREE.Mesh; flat: boolean; stem?: boolean }
 
@@ -92,7 +107,7 @@ export type HandState = {
   eye: THREE.Vector3
   yaw: number
   pitch: number
-  /** a held right-click: '' | 'bow' | 'shield' | 'eat', for how long, and the bow's draw (0..1) */
+  /** a held right-click: '' | 'bow' | 'eat', for how long, and the bow's draw (0..1) */
   use: string
   useTime: number
   draw: number
@@ -391,9 +406,8 @@ export default class FirstPersonHand {
         // a small block (lantern, door, rail, lever) held as its icon: upright, like a torch
         const blockIcon = block !== undefined && BLOCK_DEFS[block]?.name === id
         img.onload = () => {
-          const c = document.createElement('canvas')
-          c.width = c.height = 16
-          const g = c.getContext('2d')!
+          const g = iconReader()
+          g.clearRect(0, 0, 16, 16)
           g.drawImage(img, 0, 0, 16, 16)
           const built = this.flatFromPixels(g.getImageData(0, 0, 16, 16).data, 0, blockIcon)
           if (built && blockIcon) built.stem = true
@@ -681,8 +695,6 @@ export default class FirstPersonHand {
     if (s.use) this.useKind = s.use
     this.useBlend += ((s.use ? 1 : 0) - this.useBlend) * Math.min(1, dt * 12)
     const u = this.useBlend
-    // blocking with the off hand's shield (the hand holds something else)
-    const offShield = this.useKind === 'shield' && !!this.offMesh && ITEM_REGISTRY.get(s.heldId ?? '')?.use !== 'shield'
     // the off hand: its own walking bob (not the main hand's swing or pose), dips with the main hand's change
     this.offRoot.position.set(-Math.sin(this.walk) * 0.02 * this.bob, -Math.abs(Math.cos(this.walk)) * 0.03 * this.bob - this.equipDip * 0.08, 0)
     this.offHolder.position.x = this.offX
@@ -707,16 +719,6 @@ export default class FirstPersonHand {
         r.z += (0.01 + d * 0.04) * u
         this.pivot.rotation.y += 0.35 * u
         this.pivot.rotation.z -= 0.22 * u
-      } else if (k === 'shield') {
-        if (offShield) {
-          // the off hand's shield comes up in front of the left side
-          this.offHolder.position.x += 0.1 * u
-          this.offHolder.position.y += 0.12 * u
-        } else {
-          r.x -= 0.09 * u
-          r.y += 0.07 * u
-          this.pivot.rotation.y += 0.45 * u
-        }
       }
     }
   }

@@ -2707,6 +2707,36 @@ function carTextures(): Record<string, (t: Tile) => void> {
   return out
 }
 
+// ------------------------------------------------------------ BedWars TNT (sim/bedwars.ts): a bundle of red
+// sticks tied with a yellow-and-black hazard band; on top the stick ends round a black fuse
+const TNT_RED: Rgb = [196, 42, 34]
+const tntStick = (x: number, y: number) => {
+  const edge = x % 4
+  return shade(TNT_RED, (edge === 0 ? 0.68 : edge === 1 ? 1.14 : 0.94) + hash(x, y, 2101) * 0.06)
+}
+/** the sticks' ends seen from above or below: dark seams between them, a lit edge on each */
+const tntEnds = (x: number, y: number, dark: number): Rgb => {
+  const u = x % 4
+  const v = y % 4
+  if (u === 0 || v === 0) return shade([84, 22, 20], dark)
+  if (u === 1 && v === 1) return shade(TNT_RED, 1.25 * dark)
+  return shade(TNT_RED, (u === 3 && v === 3 ? 0.78 : 0.95 + hash(x, y, 2102) * 0.06) * dark)
+}
+Object.assign(P, {
+  tnt_side: (t: Tile) =>
+    t.each((x, y) => {
+      if (y === 6 || y === 9) return [40, 34, 30]
+      if (y > 6 && y < 9) return ((x + y) >> 1) % 2 === 0 ? [236, 196, 40] : [34, 32, 30]
+      return tntStick(x, y)
+    }),
+  tnt_top: (t: Tile) =>
+    t.each((x, y) => {
+      if ((x === 7 || x === 8) && (y === 7 || y === 8)) return x === 8 && y === 7 ? [255, 170, 60] : [30, 28, 28]
+      return tntEnds(x, y, 1)
+    }),
+  tnt_bottom: (t: Tile) => t.each((x, y) => tntEnds(x, y, 0.7))
+})
+
 /** paint a texture by name into a tile; false when it is not painted here (atlas.ts draws the rest) */
 export const paintTexture = (name: string, tile: Tile) => {
   const p = P[name]

@@ -16,9 +16,7 @@ export type Action =
   | 'flyDown'
   | 'inventory'
   | 'chat'
-  | 'waypoint'
   | 'fullscreen'
-  | 'isleHome'
   | 'hotbar1'
   | 'hotbar2'
   | 'hotbar3'
@@ -39,13 +37,11 @@ export const ACTIONS: ActionInfo[] = [
   { id: 'jump', name: 'Jump', group: 'Movement', def: 'Space' },
   { id: 'sneak', name: 'Sneak', group: 'Movement', def: 'KeyC' },
   { id: 'sprint', name: 'Sprint', group: 'Movement', def: 'Shift' },
-  // creative flight: Space up, this (or Shift / Sneak, like the classic games) down
-  { id: 'flyDown', name: 'Fly Down (creative)', group: 'Movement', def: 'KeyV' },
+  // flight (watching a match): Space up, this (or Shift / Sneak, like the classic games) down
+  { id: 'flyDown', name: 'Fly Down', group: 'Movement', def: 'KeyV' },
   { id: 'inventory', name: 'Inventory', group: 'Game', def: 'KeyE' },
   { id: 'chat', name: 'Chat (multiplayer)', group: 'Game', def: 'KeyT' },
-  { id: 'waypoint', name: 'Waypoint Here', group: 'Game', def: 'KeyB' },
   { id: 'fullscreen', name: 'Full Screen', group: 'Game', def: 'KeyF' },
-  { id: 'isleHome', name: 'Build Ground / Lobby', group: 'Game', def: 'KeyH' },
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ id: `hotbar${n}` as Action, name: `Hotbar Slot ${n}`, group: 'Hotbar' as const, def: `Digit${n}` }))
 ]
 

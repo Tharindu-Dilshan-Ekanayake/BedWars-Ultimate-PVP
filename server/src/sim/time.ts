@@ -119,5 +119,3 @@ export const isDaytime = (time: number) => daylight(time) > 0.5
 
 /** new worlds start in the morning: full daylight, the sun low in the east */
 export const START_TIME = SUNRISE_SECONDS + 30
-/** after a night slept through: just after the sun is up (in the sunrise glow, already day for isDaytime) */
-export const WAKE_TIME = SUN_RISES + 15

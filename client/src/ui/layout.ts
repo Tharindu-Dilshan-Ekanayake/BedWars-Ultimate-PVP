@@ -59,7 +59,7 @@ export const fitLayout = () => {
 }
 
 /**
- * Inventory, crafting, chest and machine screens are drawn at a fixed size; on a small screen each
+ * The inventory and chest screens are drawn at a fixed size; on a small screen each
  * one shrinks to fit (`--fit`), measured whenever it opens or changes size (never per frame).
  */
 const fitScreens = () => {
@@ -71,7 +71,7 @@ const fitScreens = () => {
     const H = window.innerHeight
     // touch: the screen's close button is alone in the top right corner (style.css #touch-ui.inv-open). The
     // screen keeps clear of it: under it on a phone held upright, inside the two sides on one held sideways
-    // (it lay over chest slots, the creative tabs and the recipe book's own x)
+    // (it lay over chest slots)
     const close = document.getElementById('tc-inv')?.getBoundingClientRect()
     const shown = !!close && close.height > 0
     const upright = H >= W

@@ -6,7 +6,7 @@
  */
 import { B, RENDER_SHAPE, RENDER_TORCH } from '../ids.ts'
 import { FACING_FACE, column, cube, fronted } from '../templates.ts'
-import type { BlockData, ItemData, RecipeData } from '../types.ts'
+import type { BlockData, ItemData } from '../types.ts'
 import { COLORS } from './building.ts'
 import { FLOWERS } from './plants.ts'
 import { WOODS } from './woods.ts'
@@ -166,50 +166,4 @@ export const WORKSHOP_ITEMS: ItemData[] = [
   { id: 'bucket', name: 'Bucket', category: 'tools', stack: 16 },
   { id: 'water_bucket', name: 'Water Bucket', category: 'tools', stack: 1 },
   { id: 'lava_bucket', name: 'Lava Bucket', category: 'tools', stack: 1 }
-]
-
-export const WORKSHOP_RECIPES: RecipeData[] = [
-  { id: 'iron_nugget', type: 'shapeless', ingredients: ['iron_ingot'], result: { item: 'iron_nugget', count: 9 } },
-  { id: 'iron_ingot_from_nuggets', type: 'shaped', pattern: ['NNN', 'NNN', 'NNN'], key: { N: 'iron_nugget' }, result: { item: 'iron_ingot' } },
-  { id: 'gold_nugget', type: 'shapeless', ingredients: ['gold_ingot'], result: { item: 'gold_nugget', count: 9 } },
-  { id: 'gold_ingot_from_nuggets', type: 'shaped', pattern: ['NNN', 'NNN', 'NNN'], key: { N: 'gold_nugget' }, result: { item: 'gold_ingot' } },
-  { id: 'paper', type: 'shaped', pattern: ['RRR'], key: { R: 'reeds' }, result: { item: 'paper', count: 3 } },
-  { id: 'book', type: 'shapeless', ingredients: ['paper', 'paper', 'paper', 'leather'], result: { item: 'book' } },
-  { id: 'bucket', type: 'shaped', pattern: ['I I', ' I '], key: { I: 'iron_ingot' }, result: { item: 'bucket' }, category: 'tools' },
-  { id: 'smoker', type: 'shaped', pattern: [' L ', 'LFL', ' L '], key: { L: '#logs', F: 'furnace' }, result: { item: 'smoker' }, category: 'misc' },
-  { id: 'blast_furnace', type: 'shaped', pattern: ['III', 'IFI', 'SSS'], key: { I: 'iron_ingot', F: 'furnace', S: 'smooth_stone' }, result: { item: 'blast_furnace' }, category: 'misc' },
-  { id: 'barrel', type: 'shaped', pattern: ['PSP', 'P P', 'PSP'], key: { P: '#planks', S: 'stick' }, result: { item: 'barrel' }, category: 'misc' },
-  { id: 'composter', type: 'shaped', pattern: ['P P', 'P P', 'PPP'], key: { P: '#planks' }, result: { item: 'composter' }, category: 'misc' },
-  { id: 'cauldron', type: 'shaped', pattern: ['I I', 'I I', 'III'], key: { I: 'iron_ingot' }, result: { item: 'cauldron' }, category: 'misc' },
-  { id: 'lantern', type: 'shaped', pattern: ['NNN', 'NTN', 'NNN'], key: { N: 'iron_nugget', T: 'torch' }, result: { item: 'lantern' }, category: 'misc' },
-  { id: 'campfire', type: 'shaped', pattern: [' S ', 'SCS', 'LLL'], key: { S: 'stick', C: '#coals', L: '#logs' }, result: { item: 'campfire' }, category: 'misc' },
-  { id: 'ladder', type: 'shaped', pattern: ['S S', 'SSS', 'S S'], key: { S: 'stick' }, result: { item: 'ladder', count: 3 } },
-  { id: 'glimmer_lamp', type: 'shaped', pattern: ['GG', 'GG'], key: { G: 'glimmer_dust' }, result: { item: 'glimmer_lamp' } },
-  { id: 'jack_o_lantern', type: 'shapeless', ingredients: ['pumpkin', 'torch'], result: { item: 'jack_o_lantern' } },
-  { id: 'bookshelf', type: 'shaped', pattern: ['PPP', 'BBB', 'PPP'], key: { P: '#planks', B: 'book' }, result: { item: 'bookshelf' } },
-  { id: 'iron_bars', type: 'shaped', pattern: ['III', 'III'], key: { I: 'iron_ingot' }, result: { item: 'iron_bars', count: 16 } },
-  { id: 'chain', type: 'shaped', pattern: ['N', 'I', 'N'], key: { N: 'iron_nugget', I: 'iron_ingot' }, result: { item: 'chain' }, category: 'misc' },
-  { id: 'hay_bale', type: 'shaped', pattern: ['WWW', 'WWW', 'WWW'], key: { W: 'wheat' }, result: { item: 'hay_bale' } },
-  { id: 'wheat_from_hay_bale', type: 'shapeless', ingredients: ['hay_bale'], result: { item: 'wheat', count: 9 } },
-  { id: 'bone_block', type: 'shaped', pattern: ['MMM', 'MMM', 'MMM'], key: { M: 'bone_meal' }, result: { item: 'bone_block' } },
-  { id: 'bone_meal_from_bone_block', type: 'shapeless', ingredients: ['bone_block'], result: { item: 'bone_meal', count: 9 } },
-  ...(
-    [
-      ['tin_ingot', 'tin_block'],
-      ['azurite', 'azurite_block'],
-      ['jade', 'jade_block'],
-      ['sulfur', 'sulfur_block']
-    ] as const
-  ).flatMap(([item, block]) => [
-    { id: block, type: 'shaped' as const, pattern: ['MMM', 'MMM', 'MMM'], key: { M: item }, result: { item: block } },
-    { id: `${item}_from_${block}`, type: 'shapeless' as const, ingredients: [block], result: { item, count: 9 } }
-  ]),
-  { id: 'cartography_table', type: 'shaped', pattern: ['AA', 'PP', 'PP'], key: { A: 'paper', P: '#planks' }, result: { item: 'cartography_table' }, category: 'misc' },
-  { id: 'fletching_table', type: 'shaped', pattern: ['FF', 'PP', 'PP'], key: { F: 'flint', P: '#planks' }, result: { item: 'fletching_table' }, category: 'misc' },
-  { id: 'lectern', type: 'shaped', pattern: ['PPP', ' B ', ' P '], key: { P: '#planks', B: 'bookshelf' }, result: { item: 'lectern' }, category: 'misc' },
-  { id: 'smithing_table', type: 'shaped', pattern: ['II', 'PP', 'PP'], key: { I: 'iron_ingot', P: '#planks' }, result: { item: 'smithing_table' }, category: 'misc' },
-  { id: 'loom', type: 'shaped', pattern: ['WW', 'PP'], key: { W: 'white_wool', P: '#planks' }, result: { item: 'loom' }, category: 'misc' },
-  { id: 'paper_lantern', type: 'shaped', pattern: [' A ', 'ATA', ' A '], key: { A: 'paper', T: 'torch' }, result: { item: 'paper_lantern' } },
-  ...COLORS.map(c => ({ id: `${c}_paper_lantern`, type: 'shapeless' as const, ingredients: ['paper_lantern', `${c}_dye`], result: { item: `${c}_paper_lantern` } })),
-  { id: 'flower_pot', type: 'shaped', pattern: ['B B', ' B '], key: { B: 'brick' }, result: { item: 'flower_pot' }, category: 'misc' }
 ]

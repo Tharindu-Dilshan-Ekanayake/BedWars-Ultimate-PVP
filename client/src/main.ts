@@ -9,7 +9,6 @@ import VoxelTerrain from './voxel'
 import { blockIcon, paintAtlasIdle } from './voxel/atlas'
 import { setWaterView, terrainUniforms, warmTerrain } from './voxel/material'
 import LampHalos from './voxel/halos'
-import LobbyBoards from './lobby/boards'
 import { addHeldLight, beginHeldLights, endHeldLights, heldGlow } from './voxel/heldLight'
 import Sky, { NO_SKY_EVENT, setSkyColor, type SkyEvent } from './sky'
 import { eventKnobs } from './events'
@@ -21,14 +20,12 @@ import Network, { warmJoin } from './network'
 import { startOnlineCount } from './network/online'
 import FirstPersonHand, { type HandState } from './hand'
 import BlockParticles from './particles'
-import Drips from './world/drips'
-import Beams from './beams'
-import type { EffectName } from './audio/effects'
 import { OPAQUE } from '../../server/src/sim/blocks.ts'
-import { ACT_BOW, ACT_EAT, ACT_GUARD, ACT_HURT, ACT_MINE, ACT_SIT, ACT_SNEAK, ACT_SPRINT, DAY_LENGTH, HEIGHT, SEA_LEVEL } from '../../server/src/sim/constants.ts'
+import { ACT_BOW, ACT_EAT, ACT_HURT, ACT_MINE, ACT_SNEAK, ACT_SPRINT, DAY_LENGTH, HEIGHT, SEA_LEVEL } from '../../server/src/sim/constants.ts'
 import { MIDNIGHT, SUN_SETS, daylight, isDaytime, timeOfDay } from '../../server/src/sim/time.ts'
-import GameWorld, { LOCAL_SKY_TIME } from './world'
+import GameWorld from './world'
 import { setBlockIconPainter, warmIcons } from './items'
+import { SHOP, TEAMS } from '../../server/src/sim/bedwars.ts'
 import { quality } from './bloxity/quality'
 import { avatarWarmKit, preloadAvatarLoaders, setHeldModels } from './bloxity/avatar'
 import { options } from './ui/options/store'
@@ -39,25 +36,14 @@ import './style.css'
 import { frameClock, isMobile } from './utils'
 import { stepKindOf } from './audio/underfoot'
 import { supportBlock } from './control/physics'
-import { Color, type BufferGeometry, type Mesh, type Object3D } from 'three'
-import { publicWayIn } from './ui/rooms'
+import { Color, WebGLRenderTarget, type BufferGeometry, type Mesh, type Object3D } from 'three'
 
 // boot timeline (performance marks 'mb:*': read by the load-time test; a handful, once)
 performance.mark('mb:main')
 // block item icons: drawn from the atlas when first shown (none at boot)
 setBlockIconPainter(blockIcon)
-// the way into a room starts now, beside the engine's start (network warmJoin: no title page)
-warmJoin(publicWayIn())
-
-// content is data (server/src/sim/content): every recipe, drop and item reference must resolve.
-// Checked in dev only (and by the server at every start): left out of the production bundle.
-if (import.meta.env.DEV) {
-  void import('../../server/src/sim/checkContent.ts').then(({ checkContent, contentSummary }) => {
-    const problems = checkContent()
-    if (problems.length) console.error(`[content] ${problems.length} problem(s):` + ['', ...problems].join(String.fromCharCode(10) + '  '))
-    else console.log(`[content] ${contentSummary()}`)
-  })
-}
+// the way into a match starts now, beside the engine's start (network warmJoin: no title page)
+warmJoin()
 
 /**
  * The platform SDK's script loads beside this one (index.html: async). The engine and the terrain worker
@@ -118,12 +104,12 @@ const weather = new Weather(scene, camera)
 weather.onStrike = distance => audio.thunder(distance)
 const control = new Control(scene, camera, player, terrain, audio)
 
-// no title page (the user, 2026-12-16): nothing is generated or drawn until the room's lobby comes in
+// no title page (the user, 2026-12-16): nothing is generated or drawn until the BedWars room comes in
 await nextTask()
 
 // multiplayer (Colyseus through the Boxity matchmaker)
 const network = new Network(scene, camera)
-// blocks, carts, items: the room's server keeps the rules, the browser shows them at once
+// blocks, items, blows: the room's server keeps the rules, the browser shows them at once
 const world = new GameWorld(scene, camera, terrain, control, network)
 
 boxity.loadingStep('Preparing menu...')
@@ -161,7 +147,7 @@ const handState: HandState = {
 renderer.info.autoReset = false
 
 // crumbs fall off broken blocks on every preset (HIGH 64, MEDIUM 48, LOW 32: one draw call, 2 triangles
-// each); sparks, hearts, splashes and motes on MEDIUM / HIGH only. Options: Particles All / Fewer / OFF
+// each); splashes and a placed block's dust on MEDIUM / HIGH only. Options: Particles All / Fewer / OFF
 const PARTICLE_SHARE = { all: 1, fewer: 0.4, off: 0 } as const
 const particles = new BlockParticles(
   scene,
@@ -178,60 +164,19 @@ const particles = new BlockParticles(
 // lamps glow at night (MEDIUM / HIGH: one draw call, at most 64 halos; none by day)
 const halos = new LampHalos(terrain)
 scene.add(halos.mesh)
-// the lobby's big boards ("BUILD YOUR OWN THING"): one mesh, painted after the first frame
-const boards = new LobbyBoards(scene)
 control.onBroken = (x, y, z, id) => particles.burst(x, y, z, id)
 // a block put down: a little dust puffs out round its foot
 control.onPlaced = (x, y, z, id) => particles.settle(x, y, z, id)
 // chips fly off the face being dug
 control.onDig = (x, y, z, id, nx, ny, nz) => particles.chips(x, y, z, id, nx, ny, nz)
-// content phase 12: star beacon beams
-const beams = new Beams(scene, terrain)
-// Soaked Moss drips now and then (looks only: off with the particles); a drop that lands near plinks
-const drips = new Drips(terrain, particles, (x, y, z) => audio.playEffectAt('drip', x, y, z, 7))
-world.onHitMob = (x, y, z, crit) => crit && particles.sparks(x, y, z)
-// creatures: hearts when in love, their sounds near the player
-world.renderer.onHearts = (x, y, z) => particles.hearts(x, y, z)
-// a killed mob, after it tipped over: a little white puff (none on LOW)
-world.renderer.onPoof = (x, y, z) => particles.motes(x, y, z, '#ececec', 12, false)
-// content phase 9: splash potions and fireballs burst (drops of colour, a sound near the player)
+// blast orbs, TNT, bridge eggs and splash potions burst (drops of colour, a sound near the player)
 world.renderer.onBurst = (x, y, z, color, big, potion) => {
   particles.splash(x, y, z, color, big)
   const p = camera.position
   if ((x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2 < 24 * 24) audio.playEffect(potion ? 'splash' : 'fireball')
 }
-// machines, moss and puffs: a few motes and a sound near the player
-const SPELLS: Record<string, [string, number, boolean, EffectName | null]> = {
-  piston: ['#9a9a9a', 0, false, 'piston'],
-  click: ['#9a9a9a', 0, false, 'click'],
-  launch: ['#9a9a9a', 0, false, 'launch'],
-  craft: ['#84b0ec', 6, false, 'craft'],
-  fizz: ['#606870', 8, false, 'fizz'],
-  blink: ['#b070ff', 10, false, 'blink'],
-  brush: ['#d8c890', 6, false, 'brush'],
-  // a puff where a player (re)spawns (its sound below: once for the lot)
-  poof: ['#d4d4d4', 12, true, null],
-  // Thirsty Moss drinking (its drops below); Soaked Moss squeezed into a bucket (a spray, below), drying on heat
-  soak: ['#5290ea', 0, false, 'slurp'],
-  squeeze: ['#5290ea', 0, false, 'squeeze'],
-  steam: ['#e6ecf0', 16, false, 'steam']
-}
-let poofAt = 0
-world.onSpell = (kind, x, y, z) => {
-  if (kind === 'poof' && performance.now() - poofAt > 250) {
-    poofAt = performance.now()
-    audio.playEffect('fizz')
-  }
-  if (kind === 'soak') particles.drink(x, y, z)
-  if (kind === 'squeeze') particles.splash(x, y + 0.2, z, '#5290ea', false)
-  const s = SPELLS[kind]
-  if (!s) return
-  if (s[1]) particles.motes(x, y, z, s[0], s[1], s[2])
-  const p = camera.position
-  if (s[3] && (x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2 < 24 * 24) audio.playEffect(s[3])
-}
-/** what the player's eyes do to the sky (no allocation per frame; Build Ground has no realms or tints) */
-const skyMood = { cinder: false, vision: false, dark: false, drift: false, cave: 0, tint: new Color(1, 1, 1), tintK: 0 }
+/** what the player's eyes do to the sky (no allocation per frame) */
+const skyMood = { vision: false, dark: false, cave: 0 }
 // how deep under rock the eye is (sky/index.ts: cave fog, a nearer far plane, no sky): measured 4x a second
 // from the height map (the eye 3+ blocks under the land's top over it and round it), eased
 let caveTarget = 0
@@ -242,7 +187,6 @@ const caveDepth = (x: number, y: number, z: number) => {
   for (let k = 0; k < CAVE_SAMPLES.length; k += 2) sum += Math.min(1, Math.max(0, (terrain.world.topY(Math.floor(x + CAVE_SAMPLES[k]), Math.floor(z + CAVE_SAMPLES[k + 1])) - y - 3) / 10))
   return sum / (CAVE_SAMPLES.length / 2)
 }
-world.renderer.onSound = (type, kind, x, y, z) => audio.playMobSound(type, kind, x, y, z)
 /** the ambience follows the place: a cave (no sky above, below sea level), else day or night */
 let placeTimer = 0
 const updatePlace = () => {
@@ -332,12 +276,14 @@ const guardTriangles = (dt: number) => {
 // seconds of play (and the first dive). renderer.compile does them all in one go, and waits there for the
 // GPU to link each new program: about 30, a second in one piece on a slow phone (2026-12-16), right while
 // the room was being joined. So they go in small tasks from the first frame (warmShadersSoon), the page
-// free in between: the local lobby's entering screen waits for them, and entering another world finishes
-// what is left at once (ui.warmShaders).
+// free in between: the boot screen and the entering screen are up meanwhile, and the entering screen
+// waits for them (no all-at-once compile when the match room comes in).
 let shadersWarm = false
 let warmLeft: Object3D[] | null = null
 let warmGeometry: BufferGeometry | null = null
-/** what will be drawn: the scene's meshes (the hand's too), the terrain's and the other players' avatars (they come later) */
+/** the fireball's sprite (every blast orb and TNT blast), drawn once while loading (warmFirstDraws) */
+let fireKit: Object3D[] = []
+/** what will be drawn: the scene's meshes (the hand's too), the terrain's, the other players' avatars (they come later) and the blasts' glow */
 const warmObjects = () => {
   hand.setWarm(true)
   const list: Object3D[] = []
@@ -347,7 +293,40 @@ const warmObjects = () => {
   hand.setWarm(false)
   const terrainKit = warmTerrain()
   warmGeometry = terrainKit[0].geometry
-  return list.concat(terrainKit, avatarWarmKit().children)
+  fireKit = world.renderer.warmKit()
+  return list.concat(terrainKit, avatarWarmKit().children, fireKit)
+}
+/**
+ * A linked program is not all of a first draw: the first skinned mesh drawn made its bone texture, and the
+ * GPU did its own first-draw work, a late frame (over 50 ms) on a phone when the first other player's
+ * avatar was dressed in play (2026-12-17); the first blast uploaded its glow texture. So the avatar kit and
+ * the fireball sprite are drawn once here, while loading, into a 1 x 1 target, in the scene (its lights: the
+ * programs are the ones play uses). Once per page.
+ */
+const warmFirstDraws = () => {
+  const kit = [...avatarWarmKit().children, ...fireKit]
+  const culled = kit.map(o => o.frustumCulled)
+  const parents = kit.map(o => o.parent)
+  const target = new WebGLRenderTarget(1, 1)
+  const before = renderer.getRenderTarget()
+  for (const o of kit) {
+    o.frustumCulled = false
+    scene.add(o)
+  }
+  try {
+    renderer.setRenderTarget(target)
+    renderer.render(scene, camera)
+  } finally {
+    renderer.setRenderTarget(before)
+    kit.forEach((o, i) => {
+      o.frustumCulled = culled[i]
+      const p = parents[i]
+      if (p) p.add(o)
+      else scene.remove(o)
+    })
+    target.dispose()
+    fireKit = []
+  }
 }
 /**
  * renderer.compile walks the scene twice: its lights (all of them: the program made is the one drawing
@@ -381,23 +360,23 @@ const warmStep = (budget: number) => {
   shadersWarm = true
   warmLeft = null
   warmGeometry?.dispose()
+  warmFirstDraws()
   performance.mark('mb:warm')
   return false
 }
 /**
- * the shaders a task at a time: under the entering screen (the local lobby waits for them) up to 40 ms of
- * programs a task, back to back; in play one program a task, a frame apart
+ * the shaders a task at a time: before play (the boot screen, the entering screen, which waits for them)
+ * up to 40 ms of programs a task, back to back; in play one program a task, a frame apart
  */
 const warmShadersSoon = () => {
   const step = () => {
-    const loading = ui.enterScreen.open
+    const loading = ui.enterScreen.open || !ui.playing
     if (warmStep(loading ? 40 : 0)) setTimeout(step, loading ? 0 : 16)
   }
   step()
 }
-ui.warmShaders = () => warmStep(Infinity)
-// the local lobby opens at boot without the all-at-once compile (a second's stall on a slow phone): its
-// entering screen waits for the programs compiled a task at a time (warmShadersSoon) instead
+// no all-at-once compile (a second's stall on a slow phone): the entering screen waits for the programs
+// compiled a task at a time (warmShadersSoon) instead
 ui.enterScreen.waitFor = () => shadersWarm
 
 
@@ -467,8 +446,6 @@ network.onKnobs = m => eventKnobs.fromRoom(m)
  * there over a few seconds (fast at first, settling gently); entering a world it is there at once.
  */
 let shownHour: number | null = null
-/** the local lobby was on (its midday sky): once the room is in, the sky sweeps to the room's hour */
-let skyLocal = false
 const easeEventHour = (realTime: number, delta: number, snap: boolean) => {
   const real = timeOfDay(realTime)
   if (shownHour === null) {
@@ -548,25 +525,17 @@ let lastTick = 0
   if (skyMood.cave < 0.001) skyMood.cave = 0
   // Boxity events: the room's server's values
   eventKnobs.use(!ui.playing ? 'none' : world.online ? 'room' : 'local')
-  if (world.local !== skyLocal) {
-    if (skyLocal && world.online) shownHour ??= timeOfDay(LOCAL_SKY_TIME)
-    skyLocal = world.local
-  }
   easeEventHour(world.skyTime, delta, !ui.playing)
   weather.light = 0.3 + 0.7 * sky.daylight
   weather.update(delta, now, world.time, terrain.world, ui.playing && terrain.active, eye === 'air')
   // (the sky's clock: day and night come round on their own; a night slept through moves it apart from the world's time)
   sky.update(world.skyTime, terrain.radius, eye, skyMood, weather.sky, skyEvent)
-  world.renderer.entityLight = Math.max(0.2, sky.ambient.intensity + sky.sunLight.intensity)
   halos.update(camera.position, terrainUniforms.uNight.value as number, ui.playing && quality.get().name !== 'LOW', now / 1000)
-  boards.update(camera.position.x, camera.position.z, ui.playing && world.ground, terrain.radius, sky.daylight)
   setWaterView(control.eyeInWater)
   ui.setBurning(world.effects.burning)
   ui.update()
 
   particles.update(delta)
-  drips.update(delta, camera.position.x, camera.position.y, camera.position.z, ui.playing && terrain.active)
-  beams.update(delta, camera.position.x, camera.position.z)
   audio.setPlaying(ui.playing && !control.survival.dead)
   if ((placeTimer -= delta) <= 0) {
     placeTimer = 0.5
@@ -603,8 +572,6 @@ let lastTick = 0
     (control.mining ? ACT_MINE : 0) |
     (control.using === 'eat' ? ACT_EAT : 0) |
     (control.using === 'bow' ? ACT_BOW : 0) |
-    (control.using === 'shield' ? ACT_GUARD : 0) |
-    (control.sitting ? ACT_SIT : 0) |
     (control.survival.hurtFlash ? ACT_HURT : 0)
 
   renderer.info.reset()
@@ -621,32 +588,24 @@ let lastTick = 0
   if (!loadingEnded) {
     loadingEnded = true
     performance.mark('mb:frame')
-    // the lobby's boards: painted and put on the GPU while the room is joined (under the boot screen)
-    setTimeout(() => void boards.paint(renderer), 300)
-    // the avatar model loaders (their own chunk): Build Ground joins a room at once, avatars come right after
+    // the avatar model loaders (their own chunk): the game joins a match at once, avatars come right after
     preloadAvatarLoaders()
     // the sound system once the menu is up (the browser's audio engine held the menu back about 0.4 s
     // on a slow phone, and it stays silent until the first tap anyway; a tap before this makes it)
     setTimeout(() => audio.start(), 1000)
-    // the icons and creature models nobody has shown yet: built in idle moments once the title has settled
-    // in the menus (pause) and screens (the inventory); in play only when a frame leaves plenty of idle
-    // time on a computer above LOW: one model or a few icons take longer than a frame on a slow phone (with
-    // 1500+ items the warming went on for most of a minute of play there, 2026-12-16)
+    // the shop's icons: built in idle moments, in the menus (pause) and screens (the inventory); in play only when a frame leaves plenty of idle time on a computer above LOW: a few icons
+    // take longer than a frame on a slow phone
     const mayWarm = (idle?: IdleDeadline) =>
       !ui.playing || ui.menuOpen || ui.anyScreenOpen() || (quality.get().name !== 'LOW' && !!idle && !idle.didTimeout && idle.timeRemaining() >= 10)
-    // the creature models: none in Build Ground (sim/session.ts: no creatures come; the local lobby is a
-    // Build Ground world from the start), elsewhere in idle moments (a model wanted is built when first seen)
-    if (!world.ground) setTimeout(() => world.renderer.warmModels(mayWarm), 600)
-    // the shaders, one new program per task from now: the local lobby's entering screen waits for them
-    // (the land comes from the worker meanwhile), a room entered later finishes the rest at once
+    // the shaders, a task at a time from now: the entering screen waits for them (the land comes from
+    // the worker meanwhile)
     setTimeout(warmShadersSoon, 0)
-    setTimeout(() => warmIcons(mayWarm), 3000)
-    // "N playing now" on the title: ask while on the menu, say hello once a minute while in a world
+    setTimeout(() => warmIcons([...new Set(SHOP.flatMap(s => TEAMS.map(t => s.item.replace('{c}', t.dye))))], mayWarm), 3000)
+    // "N playing now" in the pause menu: asked while it is open (or no match is on)
     const onlineEl = document.querySelector<HTMLElement>('#online-count')
     if (onlineEl) {
       startOnlineCount(
-        () => ui.playing,
-        () => false,
+        () => ui.playing && !ui.menuOpen,
         n => {
           onlineEl.classList.toggle('hidden', !n || n < 1)
           if (n && n >= 1) onlineEl.querySelector('span')!.textContent = `${n} playing now`
@@ -654,7 +613,7 @@ let lastTick = 0
       )
     }
     boxity.loadingEnd()
-    // the boot screen goes once the room's lobby is in too (ui: no title page)
+    // the boot screen goes once the match room is in too (ui: no title page)
     ui.firstFrame()
   }
 })()

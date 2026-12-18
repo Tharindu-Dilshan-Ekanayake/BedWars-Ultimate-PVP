@@ -1,31 +1,32 @@
 #!/usr/bin/env node
 /**
- * Load test: 8 bot players in one room (Build Ground: 8 a room), then the client's fps as the 8th player.
+ * Load test: a full BedWars match (Doubles: 8 bot players in 4 teams; --mode fours: 16), then the client's
+ * fps as one of them.
  *
  *   npm run build                      (once: the test runs server/build)
  *   npm run loadtest                   (from the project root)
- *   npm --prefix client run loadtest -- --bots 8 --seconds 60 --fps-seconds 20 --no-browser --out report.json --profile
+ *   npm --prefix client run loadtest -- --mode doubles --bots 8 --seconds 60 --fps-seconds 20 --no-browser --out report.json --profile
+ *   (--mode solo | doubles | threes | fours: the match type, server/src/sim/modes.ts; --bots: its seats at most)
  *   (--profile also saves a CPU profile of each browser run next to the report, for Chrome DevTools)
  *
  * Everything runs on this machine and is removed afterwards:
- * - a stand-in for Boxity's token check, only for this test: bots get accounts, so the creator's
- *   invite code can make some of them members (a Build Ground room keeps no reserved seats: 8 for anyone)
  * - the game server from server/build on a free port, saving into a temp folder, with STATS_KEY set
- *   so GET /api/stats answers (CPU, memory, event loop delay, tick times)
- * - bots: bot 0 creates the world, the others join it by id (the last five with the invite code).
- *   Builders walk on the ground just past the gate and mine / place there (the whole room's ground);
- *   idlers stand and look around; explorers walk outwards and ask for the chunks they reach (like a
- *   client at render distance 5)
- * - client fps (needs Chrome or Edge): one bot leaves, the Vite dev server and headless Chrome join as
- *   the last player (the page joins the room by itself, as Build Ground does) in the lobby, the builders in view,
- *   turning around slowly. Desktop (HIGH) and phone (LOW, CPU 4x slower). Where headless Chrome is not
- *   held to 60 Hz, fps shows how fast it could go; where it is (a real GPU), one late frame in the run
- *   already reads 59.9.
+ *   so GET /api/stats answers (CPU, memory, event loop delay, tick times), and every generator 10x
+ *   faster (BW_GEN_RATE) so the bots have the money to use the whole shop
+ * - bots (guests): bot 0 opens a match, the others join it by its room id. Once it starts, each walks
+ *   round its team's generator (picking up iron and gold), and every second buys wool and puts a block
+ *   down and breaks it (the round trip is timed), lights TNT beside its island, swings at an enemy, now
+ *   and then throws a pop-up tower, and asks for team upgrades and blast orbs (mostly refused: upgrades
+ *   cost diamonds from islands the bots never reach, and their iron goes on wool; refusals are load too)
+ * - client fps (needs Chrome or Edge): one bot leaves, the Vite dev server and headless Chrome join the
+ *   running match by its id (?roomId=: a late joiner watches from above the middle, the whole map and
+ *   the bots in view), turning around slowly. Desktop (HIGH) and phone (LOW, CPU 4x slower). Where
+ *   headless Chrome is not held to 60 Hz, fps shows how fast it could go; where it is (a real GPU), one
+ *   late frame in the run already reads 59.9.
  */
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import net from 'node:net'
 import { cpus, tmpdir, totalmem } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -43,15 +44,14 @@ const opt = (name, fallback) => {
   const i = argv.indexOf(`--${name}`)
   return i >= 0 && argv[i + 1] !== undefined && !argv[i + 1].startsWith('--') ? argv[i + 1] : fallback
 }
-const BOTS = Math.max(2, Math.min(25, Number(opt('bots', 8))))
+const { MODES } = await import(pathToFileURL(join(SERVER_DIR, 'build', 'sim', 'modes.js')).href)
+const MODE = MODES.find(m => m.id === opt('mode', 'doubles')) ?? MODES[1]
+const BOTS = Math.max(2, Math.min(MODE.seats, Number(opt('bots', MODE.seats))))
 const SECONDS = Math.max(10, Number(opt('seconds', 60)))
 const FPS_SECONDS = Math.max(5, Number(opt('fps-seconds', 20)))
 const BROWSER = !argv.includes('--no-browser')
 const PROFILE = argv.includes('--profile')
 const OUT = opt('out', join(tmpdir(), `minecraft-loadtest-${new Date().toISOString().replace(/[:.]/g, '-')}.json`))
-const WORLD_NAME = 'Load Test World'
-/** bots joining with the invite code (members: the reserved seats) */
-const INVITED = 5
 
 /** pass / fail lines of the report (the server ticks 10 times a second: 100 ms per tick) */
 const BUDGET = {
@@ -128,25 +128,15 @@ process.on('SIGINT', async () => {
 
 const log = (...a) => console.log('[loadtest]', ...a)
 
-// ------------------------------------------------------------ 1. the server (and a token stand-in)
+// ------------------------------------------------------------ 1. the server
 const serverEntry = join(SERVER_DIR, 'build', 'index.js')
 if (!existsSync(serverEntry)) {
   console.error('server/build is missing: run `npm run build` first')
   process.exit(1)
 }
-const { GROUND_GATE, GROUND_Y } = await import(pathToFileURL(join(SERVER_DIR, 'build', 'sim', 'ground.js')).href)
-const { B } = await import(pathToFileURL(join(SERVER_DIR, 'build', 'sim', 'blocks.js')).href)
-
-// Boxity's token check, for this test only: "loadtest-<name>" is the account "lt_<name>"
-const verifier = createServer((req, res) => {
-  const m = /^Bearer loadtest-([a-z0-9]+)$/.exec(req.headers.authorization ?? '')
-  if (req.method !== 'POST' || !m) return void res.writeHead(401).end('{"valid":false}')
-  res.writeHead(200, { 'content-type': 'application/json' })
-  res.end(JSON.stringify({ valid: true, user: { _id: `lt_${m[1]}`, username: m[1] }, carriedFrom: [] }))
-})
-const VERIFY_PORT = await freePort()
-await new Promise(r => verifier.listen(VERIFY_PORT, '127.0.0.1', r))
-cleanup.push(() => new Promise(r => verifier.close(r)))
+const BW = await import(pathToFileURL(join(SERVER_DIR, 'build', 'sim', 'bedwars.js')).href)
+const { BLOCK_DATA } = await import(pathToFileURL(join(SERVER_DIR, 'build', 'sim', 'content', 'index.js')).href)
+const blockId = name => BLOCK_DATA.find(b => b?.name === name).id
 
 const PORT = await freePort()
 const DATA = mkdtempSync(join(tmpdir(), 'minecraft-loadtest-'))
@@ -157,11 +147,11 @@ const server = spawn(process.execPath, [serverEntry], {
   env: {
     ...process.env,
     PORT: String(PORT),
-    BLOXITY_API_URL: `http://127.0.0.1:${VERIFY_PORT}`,
     DATA_DIR: DATA,
     MONGODB_URI: '',
     STATS_KEY,
-    WORLD_EMPTY_CLOSE_SECONDS: '5'
+    WORLD_EMPTY_CLOSE_SECONDS: '5',
+    BW_GEN_RATE: '10'
   },
   stdio: ['ignore', 'pipe', 'pipe']
 })
@@ -184,26 +174,41 @@ const takeStats = async () => {
 }
 
 // ------------------------------------------------------------ 2. bots
-const TYPES = ['inv_state', 'roster', 'joined', 'sleepers', 'morning', 'pickup', 'hurt', 'explosion', 'arrow', 'chest', 'furnace_reply', 'sleep_result', 'afk_warn', 'afk_kick', 'map_players']
 const bots = []
 let worldId = ''
+let roomId = ''
 let phase = 'join'
+const shopIndex = name => BW.SHOP.findIndex(e => e.name === name)
+const SHOP_AT = { wool: shopIndex('Wool'), orb: shopIndex('Blast Orb'), tnt: shopIndex('TNT'), tower: shopIndex('Pop-up Tower') }
+const UPS = ['sharp', 'armor', 'haste', 'forge', 'heal', 'trap']
 
-const joinBot = async (i, options) => {
+const joinBot = async i => {
   const client = new Client(`ws://127.0.0.1:${PORT}`)
   const t0 = performance.now()
-  const room = options.createWorld ? await client.create('world', options) : await client.joinOrCreate('world', options)
-  const bot = { i, room, welcome: null, recv: 0, sent: 0, patches: 0, rtts: [], pending: null, closed: 0, chunks: new Set(), joinMs: 0 }
-  room.onMessage('welcome', w => (bot.welcome = w))
-  room.onMessage('block', m => {
-    const p = bot.pending
-    if (p && p.x === m.x && p.y === m.y && p.z === m.z) {
-      bot.rtts.push(performance.now() - p.at)
-      bot.pending = null
+  const options = { guestName: `Bot${i}` }
+  const room = roomId ? await client.joinById(roomId, options) : await client.create(MODE.room, options)
+  const bot = { i, room, welcome: null, recv: 0, sent: 0, patches: 0, rtts: [], pending: null, closed: 0, joinMs: 0, team: 0, inv: null, started: false, dead: false, seq: 100, did: { bought: 0, ups: 0, orbs: 0, tnt: 0, towers: 0, blocks: 0 } }
+  room.onMessage('*', (type, m) => {
+    if (type === 'welcome') bot.welcome = m
+    else if (type === 'inv_state') bot.inv = m.inv
+    else if (type === 'block') {
+      const p = bot.pending
+      if (p && p.x === m.x && p.y === m.y && p.z === m.z) {
+        bot.rtts.push(performance.now() - p.at)
+        bot.pending = null
+      }
+    } else if (type === 'bw') {
+      if (m.k === 'state') bot.team = m.team
+      else if (m.k === 'start' || m.k === 'respawn') {
+        bot.started = true
+        bot.dead = false
+      } else if (m.k === 'dead') bot.dead = true
+      else if (m.k === 'buy' && m.ok) {
+        if (/^Bought (Sharp|Armour|Fast|Island|Healing|Alarm)/.test(m.msg)) bot.did.ups++
+        else bot.did.bought++
+      }
     }
   })
-  room.onMessage('chunk_edits', () => {})
-  for (const t of TYPES) room.onMessage(t, () => {})
   room.onStateChange(() => bot.patches++)
   room.onLeave(code => (bot.closed = code))
   // bytes both ways, from the raw socket
@@ -222,95 +227,81 @@ const joinBot = async (i, options) => {
   return bot
 }
 
-log(`joining ${BOTS} bots...`)
-const creator = await joinBot(0, { token: 'loadtest-bot0', createWorld: true, publicName: WORLD_NAME })
-worldId = creator.welcome.world
+log(`joining ${BOTS} bots (${MODE.name})...`)
+const creator = await joinBot(0)
+roomId = creator.room.roomId
+worldId = creator.welcome?.world ?? `BW-${roomId}`
 bots.push(creator)
-const mine = await (await fetch(`http://127.0.0.1:${PORT}/api/me/worlds`, { headers: { authorization: 'Bearer loadtest-bot0' } })).json()
-const invite = mine.worlds.find(w => w.worldId === worldId)?.invite?.split('-')[1] ?? ''
 const joinErrors = []
 for (let i = 1; i < BOTS; i++) {
   try {
-    bots.push(await joinBot(i, { token: `loadtest-bot${i}`, worldId, ...(i >= BOTS - INVITED && invite ? { invite } : {}) }))
+    bots.push(await joinBot(i))
   } catch (e) {
     joinErrors.push(`bot${i}: ${e.message}`)
   }
 }
 log(`${bots.length}/${BOTS} bots in ${worldId}${joinErrors.length ? ` (refused: ${joinErrors.join('; ')})` : ''}`)
+// the match starts by itself once enough are in (a short countdown)
+for (const t0 = Date.now(); !bots.every(b => b.started) && Date.now() - t0 < 30_000; ) await sleep(200)
+const startedCount = bots.filter(b => b.started).length
+log(`match started for ${startedCount}/${bots.length}`)
 
-// roles: 2 of 5 build on the ground past the gate, 1 of 5 stands and looks around, 2 of 5 explore
-const spawnPos = creator.welcome.spawn
-// (where the builders walk round: a little way into the ground, in view from the lobby)
-const buildAt = { x: GROUND_GATE.x, z: GROUND_GATE.z - 16 }
-const CHUNK = 16
-const VIEW = 5
-for (const b of bots) {
-  const r = b.i % 5
-  b.role = r < 2 ? 'builder' : r === 2 ? 'idler' : 'explorer'
-  b.angle = (b.i / BOTS) * Math.PI * 2
-  b.radius = 4 + (b.i % 7) * 3
-  b.x = spawnPos.x + Math.cos(b.angle) * b.radius
-  b.z = spawnPos.z + Math.sin(b.angle) * b.radius
-  b.ry = b.angle
-  b.dug = null
-  b.cx = NaN
-  b.cz = NaN
+const slotOf = (b, id) => (b.inv?.slots ?? []).findIndex(x => x?.id === id)
+const use = (b, id) => {
+  const k = slotOf(b, id)
+  if (k >= 0) b.room.send('inv', { seq: ++b.seq, op: { op: 'select', i: k } })
+  return k >= 0
 }
-// (the whole layout is flat: the ground, the lobby and the land round them)
-const eyeAt = () => GROUND_Y + 1 + 1.62
-const requestChunks = b => {
-  const cx = Math.floor(b.x / CHUNK)
-  const cz = Math.floor(b.z / CHUNK)
-  if (cx === b.cx && cz === b.cz) return
-  b.cx = cx
-  b.cz = cz
-  const c = []
-  for (let dz = -VIEW; dz <= VIEW; dz++)
-    for (let dx = -VIEW; dx <= VIEW; dx++) {
-      if (dx * dx + dz * dz > VIEW * VIEW) continue
-      const key = `${cx + dx},${cz + dz}`
-      if (b.chunks.has(key)) continue
-      b.chunks.add(key)
-      c.push(cx + dx, cz + dz)
-    }
-  if (c.length) b.room.send('chunks', { c: c.slice(0, 800) })
-}
-
 let tick = 0
 const stepBots = () => {
   tick++
   for (const b of bots) {
-    if (b.closed) continue
-    if (b.role === 'builder') {
-      // a slow walk round a spot on the ground; every 3 s dig the block underfoot, then fill it back with dirt
-      b.angle += 0.012
-      b.x = buildAt.x + Math.cos(b.angle) * b.radius
-      b.z = buildAt.z + Math.sin(b.angle) * b.radius
-      b.ry = b.angle + Math.PI / 2
-      if ((tick + b.i * 3) % 30 === 0) {
-        const x = Math.floor(b.x)
-        const z = Math.floor(b.z)
-        const y = GROUND_Y
-        b.pending = { x, y, z, at: performance.now() }
-        b.room.send('break', { x, y, z })
-        b.dug = { x, y, z }
-      } else if (b.dug && (tick + b.i * 3) % 30 === 15) {
-        b.room.send('place', { ...b.dug, id: B.dirt })
-        b.dug = null
-      }
-    } else if (b.role === 'idler') {
-      // stands still; looks around every 2 s
-      if ((tick + b.i) % 20 !== 0) continue
-      b.ry += 0.8
-    } else {
-      // walks outwards at walking speed, turning a little; asks for the chunks it reaches
-      b.angle += (Math.random() - 0.5) * 0.1
-      b.x += Math.cos(b.angle) * 0.43
-      b.z += Math.sin(b.angle) * 0.43
-      b.ry = b.angle
-      requestChunks(b)
+    if (b.closed || !b.started || b.dead) continue
+    const t = BW.teamDef(b.team)
+    if (!t) continue
+    // round the generator (within pickup reach, and the shop's), 10 moves a second as a client sends
+    const g = BW.teamGen(t)
+    const a = (tick / 6 + b.i) % (Math.PI * 2)
+    const x = g.x + Math.cos(a) * 0.8
+    const z = g.z + Math.sin(a) * 0.8
+    b.room.send('move', { x, y: g.y + 1.62, z, ry: a })
+    if (tick % 10 !== b.i % 10) continue
+    // once a second: a wool block put down beside the generator and broken again (the round trip is timed)
+    const wool = `${t.dye}_wool`
+    const cx = Math.floor(x) + t.rx * 3
+    const cz = Math.floor(z) + t.rz * 3
+    b.room.send('bw_buy', { i: SHOP_AT.wool })
+    if (use(b, wool)) {
+      b.pending = { x: cx, y: BW.BW_Y + 1, z: cz, at: performance.now() }
+      b.room.send('place', { seq: ++b.seq, x: cx, y: BW.BW_Y + 1, z: cz, id: blockId(wool) })
+      b.room.send('break', { seq: ++b.seq, x: cx, y: BW.BW_Y + 1, z: cz })
+      b.did.blocks++
     }
-    b.room.send('move', { x: b.x, y: eyeAt(), z: b.z, ry: b.ry })
+    b.room.send('bw_up', { u: UPS[(tick + b.i) % UPS.length] })
+    // a blast orb at the middle
+    b.room.send('bw_buy', { i: SHOP_AT.orb })
+    if (use(b, 'blast_orb')) {
+      const l = Math.hypot(g.x, g.z)
+      b.room.send('throw', { seq: ++b.seq, dx: -g.x / l, dy: 0.05, dz: -g.z / l })
+      b.did.orbs++
+    }
+    // TNT a few blocks off (it blows up the wool and the towers round it)
+    b.room.send('bw_buy', { i: SHOP_AT.tnt })
+    if (use(b, 'tnt')) {
+      b.room.send('place', { seq: ++b.seq, x: cx - t.fx * 2, y: BW.BW_Y + 1, z: cz - t.fz * 2, id: blockId('tnt') })
+      b.did.tnt++
+    }
+    // now and then a pop-up tower towards the middle
+    if (tick % 30 === b.i % 30) {
+      b.room.send('bw_buy', { i: SHOP_AT.tower })
+      if (use(b, 'popup_tower')) {
+        b.room.send('throw', { seq: ++b.seq, dx: t.fx, dy: 0, dz: t.fz })
+        b.did.towers++
+      }
+    }
+    b.room.send('inv', { seq: ++b.seq, op: { op: 'select', i: 0 } })
+    const enemy = bots.find(o => o !== b && !o.closed && o.team !== b.team && o.started)
+    if (enemy) b.room.send('attack_player', { seq: ++b.seq, target: enemy.room.sessionId, crit: false })
   }
 }
 
@@ -330,7 +321,7 @@ const botSummary = seconds => {
     downloadKBs: { avg: r1(avg(live.map(b => b.recv / 1024 / seconds))), max: r1(Math.max(0, ...live.map(b => b.recv / 1024 / seconds))) },
     uploadKBs: r1(avg(live.map(b => b.sent / 1024 / seconds))),
     patchesPerSecond: r1(avg(live.map(b => b.patches / seconds))),
-    miningRoundTripMs: { samples: rtts.length, p50: r1(pct(rtts, 0.5)), p95: r1(pct(rtts, 0.95)), max: r1(Math.max(0, ...rtts)) }
+    blockRoundTripMs: { samples: rtts.length, p50: r1(pct(rtts, 0.5)), p95: r1(pct(rtts, 0.95)), max: r1(Math.max(0, ...rtts)) }
   }
 }
 const serverSummary = which => {
@@ -343,7 +334,7 @@ const serverSummary = which => {
     eventLoopMs: { p99: r1(Math.max(0, ...s.map(x => x.eventLoopDelayMs?.p99 ?? 0))), max: r1(Math.max(0, ...s.map(x => x.eventLoopDelayMs?.max ?? 0))) },
     rssMB: r1(Math.max(0, ...s.map(x => x.rssMB))),
     heapMB: r1(Math.max(0, ...s.map(x => x.heapUsedMB))),
-    world: s.length ? { mobs: s[s.length - 1].room.mobs, items: s[s.length - 1].room.items, chunks: s[s.length - 1].room.chunks, edits: s[s.length - 1].room.edits } : null
+    world: s.length ? { items: s[s.length - 1].room.items, chunks: s[s.length - 1].room.chunks, edits: s[s.length - 1].room.edits } : null
   }
 }
 
@@ -362,15 +353,16 @@ await takeStats()
 const report = {
   date: new Date().toISOString(),
   machine: { cpu: cpus()[0]?.model.trim(), cores: cpus().length, ramGB: Math.round(totalmem() / 1073741824), node: process.version, gpu: null },
-  world: { worldId, botsJoined: bots.length, botsWanted: BOTS, refused: joinErrors, joinMs: { p50: r1(pct(bots.map(b => b.joinMs), 0.5)), max: r1(Math.max(...bots.map(b => b.joinMs))) } },
+  world: { worldId, roomId, botsJoined: bots.length, botsWanted: BOTS, started: startedCount, refused: joinErrors, joinMs: { p50: r1(pct(bots.map(b => b.joinMs), 0.5)), max: r1(Math.max(...bots.map(b => b.joinMs))) } },
   server: serverSummary('bots'),
   bots: botSummary(SECONDS),
+  botActions: bots.reduce((n, b) => (Object.entries(b.did).forEach(([k, v]) => (n[k] = (n[k] ?? 0) + v)), n), {}),
   disconnects: bots.filter(b => b.closed).map(b => `bot${b.i}: ${b.closed}`),
   client: [],
   clientSkipped: ''
 }
 
-// ------------------------------------------------------------ 4. client fps as the 25th player
+// ------------------------------------------------------------ 4. client fps as one of the players
 const chrome = BROWSER ? findChrome() : null
 if (!BROWSER) report.clientSkipped = 'skipped (--no-browser)'
 else if (!chrome) report.clientSkipped = 'skipped: Chrome / Edge not found (set CHROME_PATH)'
@@ -379,13 +371,12 @@ else {
   const vite = spawn(process.execPath, [join(CLIENT_DIR, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', String(VITE), '--strictPort', '--host', '127.0.0.1'], { cwd: CLIENT_DIR, stdio: 'ignore' })
   cleanup.push(() => stop(vite))
   await waitHttp(`http://127.0.0.1:${VITE}/`, 60_000)
-  // a seat for the browser: one explorer leaves (the world stays full with the browser in it)
-  // (with few bots no explorer may be outside the invited ones: then any bot but the creator)
-  const leaving =
-    [...bots].reverse().find(b => b.role === 'explorer' && !b.closed && b.i < BOTS - INVITED) ?? [...bots].reverse().find(b => !b.closed && b.i > 0)
+  // a seat for the browser: one bot leaves (the match goes on; the browser watches it as a late joiner)
+  const leaving = [...bots].reverse().find(b => !b.closed && b.i > 0)
   if (leaving) {
     leaving.closed = 1000
     await leaving.room.leave()
+    await sleep(500)
   }
   const devices = [
     // desktop at 2x pixels (a high-DPI laptop; HIGH caps the pixel ratio at 2)
@@ -404,33 +395,24 @@ else {
         await page.send('Emulation.setTouchEmulationEnabled', { enabled: true })
         await page.send('Emulation.setCPUThrottlingRate', { rate: 4 })
       }
-      await page.goto(`http://127.0.0.1:${VITE}/?server=ws://127.0.0.1:${PORT}`)
+      await page.goto(`http://127.0.0.1:${VITE}/?server=ws://127.0.0.1:${PORT}&roomId=${roomId}`)
       let ready = false
       for (let i = 0; i < 120 && !ready; i++) {
         await sleep(250)
-        ready = await page.eval('!!window.__game && !!window.Legion').catch(() => false)
+        ready = await page.eval('!!window.__game').catch(() => false)
       }
       if (!ready) throw new Error('the game did not load')
-      // Build Ground joins a room by itself as the page loads (the busiest room with a free seat: this
-      // world, one seat free). Wait for that; join by id only if it did not happen
-      let auto = false
-      for (let i = 0; i < 60 && !auto; i++) {
+      // the page joins the match by itself (?roomId=: the match's room, by its id)
+      let joined = false
+      for (let i = 0; i < 120 && !joined; i++) {
         await sleep(250)
-        auto = await page.eval(`(() => { const G = window.__game; return G.ui.playing && G.network.worldId === '${worldId}' })()`).catch(() => false)
+        joined = await page.eval(`(() => { const G = window.__game; return G.ui.playing && G.network.room?.roomId === '${roomId}' })()`).catch(() => false)
       }
-      const joined = auto
-        ? (await page.eval(`(() => { window.__game.quality.set('${d.preset}'); return 0 })()`), 'joined')
-        : await page.eval(`(async () => {
-        const G = window.__game
-        Legion.SDK.auth.getToken = () => 'loadtest-viewer'
-        Legion.SDK.auth.getUser = () => ({ _id: 'lt_viewer', username: 'viewer' })
-        G.quality.set('${d.preset}')
-        return G.ui.joinWorld({ worldId: '${worldId}', invite: '${invite}' }, { label: '${WORLD_NAME}' })
-      })()`)
-      if (joined !== 'joined') throw new Error(`could not join (${joined})`)
+      if (!joined) throw new Error(`could not join the match (in room ${await page.eval('__game.network.room?.roomId ?? "none"').catch(() => '?')})`)
+      await page.eval(`(() => { window.__game.quality.set('${d.preset}'); return 0 })()`)
       for (let i = 0; i < 120; i++) {
         await sleep(250)
-        if (await page.eval('(() => { const G = __game, b = G.control.body; return G.terrain.isReady(b.x, b.z) && b.onGround })()')) break
+        if (await page.eval('(() => { const G = __game, b = G.control.body; return G.terrain.isReady(b.x, b.z) })()')) break
       }
       // measure play, not loading: wait until the terrain stops meshing new chunks (some chunks never
       // get a mesh, so "meshed == requested" is not a usable signal); loading time is reported on its own
@@ -544,13 +526,14 @@ await shutdown()
 const checks = []
 const check = (name, value, ok, budget) => checks.push({ name, value, ok, budget })
 const sv = report.server
-check('players in the world', `${report.world.botsJoined}/${BOTS}`, report.world.botsJoined === BOTS, `${BOTS}`)
+check('players in the match', `${report.world.botsJoined}/${BOTS}`, report.world.botsJoined === BOTS, `${BOTS}`)
+check('match started', `${report.world.started}/${report.world.botsJoined}`, report.world.started === report.world.botsJoined, 'all')
 check('server tick avg', `${sv.tickMs.avg} ms`, sv.tickMs.avg <= BUDGET.tickAvgMs, `<= ${BUDGET.tickAvgMs} ms`)
 check('server tick worst', `${sv.tickMs.max} ms (p95 ${sv.tickMs.p95})`, sv.tickMs.max < BUDGET.tickMaxMs, `< ${BUDGET.tickMaxMs} ms (one tick)`)
 check('server CPU (1 core = 100 %)', `${sv.cpuPercent.avg} % avg, ${sv.cpuPercent.max} % peak`, sv.cpuPercent.max <= BUDGET.cpuPercent, `<= ${BUDGET.cpuPercent} %`)
 check('event loop delay p99', `${sv.eventLoopMs.p99} ms (max ${sv.eventLoopMs.max})`, sv.eventLoopMs.p99 <= BUDGET.loopP99Ms, `<= ${BUDGET.loopP99Ms} ms`)
 check('server memory', `${sv.rssMB} MB`, sv.rssMB <= BUDGET.rssMB, `<= ${BUDGET.rssMB} MB`)
-check('mining round trip p95', `${report.bots.miningRoundTripMs.p95} ms (p50 ${report.bots.miningRoundTripMs.p50})`, report.bots.miningRoundTripMs.samples > 0 && report.bots.miningRoundTripMs.p95 <= BUDGET.rttP95Ms, `<= ${BUDGET.rttP95Ms} ms`)
+check('block round trip p95', `${report.bots.blockRoundTripMs.p95} ms (p50 ${report.bots.blockRoundTripMs.p50})`, report.bots.blockRoundTripMs.samples > 0 && report.bots.blockRoundTripMs.p95 <= BUDGET.rttP95Ms, `<= ${BUDGET.rttP95Ms} ms`)
 check('disconnects', `${report.disconnects.length}`, report.disconnects.length === 0, '0')
 for (const c of report.client) {
   if (c.error) {
@@ -568,10 +551,11 @@ report.checks = checks
 writeFileSync(OUT, JSON.stringify(report, null, 2))
 
 const pad = (s, n) => String(s).padEnd(n)
-console.log(`\n== Load test: ${report.world.botsJoined} players in ${worldId}, ${SECONDS} s ==`)
+console.log(`\n== Load test: a BedWars match, ${report.world.botsJoined} players in ${worldId}, ${SECONDS} s ==`)
 console.log(`machine: ${report.machine.cpu}, ${report.machine.cores} threads, ${report.machine.ramGB} GB, GPU ${report.machine.gpu ?? 'n/a'}, Node ${report.machine.node}`)
 console.log(`bots: download ${report.bots.downloadKBs.avg} kB/s per player (max ${report.bots.downloadKBs.max}), upload ${report.bots.uploadKBs} kB/s, ${report.bots.patchesPerSecond} state patches/s, join ${report.world.joinMs.p50} ms (max ${report.world.joinMs.max})`)
-if (sv.world) console.log(`world: ${sv.world.mobs} mobs, ${sv.world.items} items, ${sv.world.chunks} chunks cached, ${sv.world.edits} edited blocks`)
+console.log(`bot actions: ${Object.entries(report.botActions).map(([k, v]) => `${v} ${k}`).join(', ')}`)
+if (sv.world) console.log(`world: ${sv.world.items} items, ${sv.world.chunks} chunks cached, ${sv.world.edits} edited blocks`)
 for (const c of report.client) {
   if (c.profileTop) console.log(`CPU profile ${c.device} (self time, top):\n  ${c.profileTop.join('\n  ')}`)
   if (!c.error) console.log(`client ${c.device} (${c.viewport}, ${c.preset}${c.presetAtEnd !== c.preset ? ` -> ${c.presetAtEnd}` : ''}, dpr ${c.dpr}, terrain meshed ${r1(c.terrainSettledMs / 1000)} s after landing): frame ms p50 ${c.frameMs.p50} / p95 ${c.frameMs.p95} / p99 ${c.frameMs.p99}, ${c.longFrames} frames > 50 ms${c.longFrames ? ` (at ${c.longFrameAt.join(', ')} ms; new on the GPU there: ${c.longFrameNew.join(', ')})` : ''}, ${c.playersDrawn} other players drawn, triangles avg ${Math.round(c.triangles.avg / 1000)}k`)

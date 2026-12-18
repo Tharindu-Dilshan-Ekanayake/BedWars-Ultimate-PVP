@@ -9,9 +9,9 @@
     />
     <meta
       name="description"
-      content="Build A Fort: an original voxel building game made with Three.js + TypeScript. One big ground, 8 builders: build big forts together in your browser!"
+      content="BedWars: an original voxel PvP game made with Three.js + TypeScript. Four teams of two on floating islands: protect your bed, break the others!"
     />
-    <title>Build A Fort</title>
+    <title>BedWars</title>
     <!-- Boxity SDK: loads beside the game's own code (async: on a slow phone it took 2 s, and held the game's script back all that time). The game starts its engine meanwhile and waits for it (window.__sdkLoad) only before its first SDK call (boxity.init in src/main.ts) -->
     <script>window.__sdkLoad = new Promise(function (done) { window.__sdkLoaded = done })</script>
     <!-- (fetchpriority: an async script is fetched at low priority, behind the game's own code: 2 to 2.8 s on a phone on 4G, and the way into a room waits for it) -->
@@ -119,7 +119,7 @@
     <div id="boot" aria-live="polite">
       <div class="stars"></div>
       <div class="hills"></div>
-      <h1>BUILD A FORT</h1>
+      <h1>BEDWARS</h1>
       <div class="fort" aria-hidden="true"><div class="ghost"></div><div class="rise"><div class="stone"></div><i class="slit l"></i><i class="slit r"></i><i class="gate"></i></div><i class="flag l"></i><i class="flag r"></i><i class="drop"></i></div>
       <div class="bar"><div></div></div>
       <div class="step">Loading...</div>
@@ -129,12 +129,16 @@
       // a tip while it loads, and the bar creeping on until the game takes it over (src/boot.ts)
       ;(function () {
         var tips = [
-          'Tip: everyone in your room builds on one big ground: team up and build a huge fort',
-          'Tip: everything you build stays with the room, there the next time you come',
-          'Tip: the inventory has every block: castle stone, painted blocks, cars, sofas and more',
-          'Tip: double-tap Jump to fly',
-          'Tip: With Friends (in the Esc menu) makes a room for you and your friends',
-          'Tip: lamps and lanterns light up your fort at night'
+          'Tip: protect your bed: while it stands, you come back after every death',
+          'Tip: iron and gold pile up at your island\'s generator; diamonds on the side islands, jade in the middle',
+          'Tip: buy blocks, weapons and armour at your island\'s shop stand',
+          'Tip: team upgrades cost diamonds and help everyone on your team',
+          'Tip: cover your bed in wool, then glass or obsidian: blasts do not break glass or obsidian',
+          'Tip: a Bridge Egg lays a wool bridge, a Pop-up Tower builds a tower round you',
+          'Tip: lit TNT can be broken in time to put it out',
+          'Tip: start a chat line with ! to talk to your team only',
+          'Tip: a knockback stick throws enemies off the edge',
+          'Tip: hold Tab (on a phone: tap the board) to see everyone\'s kills and beds'
         ]
         var b = document.getElementById('boot')
         b.querySelector('.tip').textContent = tips[Math.floor(Math.random() * tips.length)]
@@ -149,7 +153,7 @@
           clearInterval(window.__bootTimer)
           var gone = [b.querySelector('.bar'), b.querySelector('.tip')]
           for (var i = 0; i < gone.length; i++) if (gone[i]) gone[i].parentNode.removeChild(gone[i])
-          b.querySelector('.step').textContent = why === 'webgl' ? 'This browser could not start 3D graphics (WebGL).' : 'This browser is too old to run Build A Fort.'
+          b.querySelector('.step').textContent = why === 'webgl' ? 'This browser could not start 3D graphics (WebGL).' : 'This browser is too old to run BedWars.'
           var help = why === 'webgl'
             ? ['Turn on hardware acceleration in the browser settings', 'Update the browser (Chrome, Edge, Safari or Firefox)', 'Close other tabs and apps, then reload', 'Or try another browser or device']
             : ['Update the browser to its newest version', 'Or open the game in Chrome, Edge, Safari or Firefox', 'On a phone or tablet: update the system (iOS 15 or newer, a recent Android)']
@@ -170,7 +174,7 @@
       })()
     </script>
     <script type="module" src="./src/main.ts"></script>
-    <!-- the pause menu (Esc): no title page, the game loads straight into a room's lobby (ui/index.ts) -->
+    <!-- the pause menu (Esc): no title page, the game loads straight into a BedWars match (ui/index.ts) -->
     <div class="menu hidden">
       <div class="menu-title">PAUSED</div>
       <div id="menu-room" class="menu-room"></div>
@@ -182,9 +186,8 @@
         <span id="player-gems" class="player-gems hidden"></span>
       </div>
       <button id="play" class="button">Resume</button>
-      <div class="menu-row play-row">
-        <button id="play-public" class="button hidden" title="Back to a public room with other builders: up to 8 a room, all on one big ground">Public Room</button>
-        <button id="play-friends" class="button" title="Your own private room with your friends (up to 8): invite them from your Boxity friends, or send its code">With Friends</button>
+      <div class="menu-row">
+        <button id="play-bedwars" class="button" title="Leave this match and go back to the lobby">Lobby</button>
       </div>
       <div class="menu-row options-row">
         <button id="setting" class="button">Options...</button>

@@ -235,10 +235,6 @@ export default class DroppedBlocks {
     uploadFirst(this.shade, this.nShadows)
   }
 
-  get drawCalls() {
-    return (this.nCubes ? 1 : 0) + (this.nShadows ? 1 : 0)
-  }
-
   clear() {
     this.nCubes = this.nShadows = 0
     this.end()

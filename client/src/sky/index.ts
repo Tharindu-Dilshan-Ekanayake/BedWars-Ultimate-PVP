@@ -25,16 +25,13 @@ const DAY_SKY = new THREE.Color(0x76b6f2)
 const WATER_FOG = new THREE.Color(0x173a8a)
 const LAVA_FOG = new THREE.Color(0xb8400c)
 const DAY_LIGHT = new THREE.Color(1, 0.985, 0.95)
-// content phase 9: the Cinderlands (a red glow under a stone sky), Night Sight, Darkness
-const CINDER_SKY = new THREE.Color(0x2c0c08)
-const CINDER_AMBIENT = new THREE.Color(0.4, 0.25, 0.2)
+// content phase 9: Night Sight, Darkness
 const VISION_AMBIENT = new THREE.Color(0.6, 0.62, 0.7)
 const BLACK = new THREE.Color(0x050505)
-/** what the realm and the player's eyes change about the sky (content phase 9) */
+/** what the player's eyes change about the sky (content phase 9) */
 /** cave: how deep under rock the eye is (0 open air .. 1 deep; main.ts eases it) */
-/** tint / tintK: One Block: the island's phase draws the sky, fog and light towards a colour (0..1; main.ts eases it) */
-export type SkyMood = { cinder: boolean; vision: boolean; dark: boolean; drift?: boolean; cave?: number; tint?: THREE.Color; tintK?: number }
-const PLAIN: SkyMood = { cinder: false, vision: false, dark: false }
+export type SkyMood = { vision: boolean; dark: boolean; cave?: number }
+const PLAIN: SkyMood = { vision: false, dark: false }
 /**
  * Caves: deep under rock the fog turns to near black and closes in to CAVE_FOG_FAR, so tunnels sink into
  * the dark with distance (the light itself is the terrain's flood-filled sky and block light); the far
@@ -46,10 +43,6 @@ const CAVE_FOG_NEAR = 6
 const CAVE_FOG_FAR = 40
 const CAVE_VIEW_FAR = 56
 const OPEN_VIEW_FAR = 500
-/** content phase 12: the Drift: a deep violet void, stars always out, a cool dim light */
-const DRIFT_SKY = new THREE.Color(0x140a26)
-const DRIFT_AMBIENT = new THREE.Color(0.16, 0.12, 0.22)
-const DRIFT_LIGHT = new THREE.Color(0.86, 0.84, 1)
 const NIGHT_LIGHT = new THREE.Color(0.72, 0.8, 1)
 const DUSK_LIGHT = new THREE.Color(1, 0.8, 0.64)
 // the dome: top of the sky and horizon by day, by night and at sunset; the glow round a low sun
@@ -284,21 +277,19 @@ export default class Sky {
   private cloudDummy = new THREE.Object3D()
 
   /** time = world seconds; radius = render distance in chunks */
-  update(time: number, radius: number, eye: EyeMedium, mood: SkyMood = PLAIN, wx: SkyWeather = CLEAR_SKY, event: SkyEvent = NO_SKY_EVENT) {
-    // an event in the open-sky world only (the realms keep their own skies)
-    const ev = mood.cinder || mood.drift ? NO_SKY_EVENT : event
+  update(time: number, radius: number, eye: EyeMedium, mood: SkyMood = PLAIN, wx: SkyWeather = CLEAR_SKY, ev: SkyEvent = NO_SKY_EVENT) {
     // the clouds keep the real clock (they drift with it); everything else may show an event's hour
     const cloudTime = time
     if (ev.tod !== null) time = time - timeOfDay(time) + ev.tod
-    const d = mood.cinder ? 0 : mood.drift ? 0.32 : daylight(time)
+    const d = daylight(time)
     this.daylight = d
     const phase = dayPhase(time)
     const angle = phase * Math.PI * 2
     const h = sunHeight(time)
     // the warm light of sunrise and sunset: swells in before it, fades out after it (eased, never a jump)
-    const dusk = mood.drift || mood.cinder ? 0 : twilight(time)
+    const dusk = twilight(time)
     // the glow round the sun: from a little before it touches the horizon to a while after it has gone
-    const glow = mood.drift || mood.cinder ? 0 : hump((h + 0.04) * 3.2)
+    const glow = hump((h + 0.04) * 3.2)
 
     // sky colour: the dome's top and horizon; the background (and the fog) take the horizon,
     // a little warmer at sunset (the glow side)
@@ -314,7 +305,7 @@ export default class Sky {
       u.uHorizon.value.lerp(duskHorizon, dusk * 0.75)
     }
     // rain: the sky clouds over grey (a storm darker), the sunset glow hides behind it
-    const oc = mood.cinder || mood.drift ? 0 : wx.overcast
+    const oc = wx.overcast
     const storm = oc > 0 ? wx.storm : 0
     if (oc > 0) {
       greyZenith.copy(RAIN_ZENITH).lerp(STORM_ZENITH, storm).multiplyScalar(0.08 + 0.92 * d)
@@ -323,12 +314,6 @@ export default class Sky {
       u.uHorizon.value.lerp(greyHorizon, oc * 0.9)
     }
     u.uGlowAmt.value = glow * (1 - oc)
-    // One Block: the island's phase colours the dome (fainter by night)
-    const tk = mood.tint && !mood.cinder && !mood.drift ? (mood.tintK ?? 0) * (0.3 + 0.7 * d) : 0
-    if (tk > 0) {
-      u.uZenith.value.lerp(mood.tint!, tk * 0.6)
-      u.uHorizon.value.lerp(mood.tint!, tk)
-    }
     // an event's haze: the horizon leans to its colour (no seam where the land meets the sky); thick fog
     // hides the sky too
     if (ev.fog) {
@@ -345,7 +330,7 @@ export default class Sky {
 
     // terrain light (a moonlit night: dim and blue, but the land and the way can be seen)
     terrainUniforms.uSky.value = 0.44 + 0.56 * d
-    terrainUniforms.uNight.value = mood.cinder || mood.drift ? 0 : 1 - d
+    terrainUniforms.uNight.value = 1 - d
     const lightCol = terrainUniforms.uSkyColor.value as THREE.Color
     lightCol.copy(NIGHT_LIGHT).lerp(DAY_LIGHT, d)
     if (dusk > 0) lightCol.lerp(DUSK_LIGHT, dusk * 0.6 * (1 - oc))
@@ -355,7 +340,6 @@ export default class Sky {
       terrainUniforms.uSky.value *= dim
       lightCol.lerp(RAIN_LIGHT, oc * 0.6)
     }
-    if (tk > 0) lightCol.lerp(mood.tint!, tk * 0.2)
 
     // entity lights (mobs, players, items)
     this.ambient.intensity = 0.42 + 0.38 * d
@@ -393,11 +377,9 @@ export default class Sky {
       this.fog.far = 2.5
       this.background.copy(this.fog.color)
     } else {
-      if (mood.cinder) this.background.copy(CINDER_SKY)
-      if (mood.drift) this.background.copy(DRIFT_SKY)
       this.fog.color.copy(this.background)
-      this.fog.far = Math.max(24, radius * 16 - 2) * (mood.cinder ? 0.8 : 1)
-      this.fog.near = this.fog.far * (mood.cinder ? 0.35 : 0.6)
+      this.fog.far = Math.max(24, radius * 16 - 2)
+      this.fog.near = this.fog.far * 0.6
       // rain closes the view in a little (a storm more)
       if (oc > 0) {
         this.fog.far *= 1 - oc * (0.1 + 0.12 * storm)
@@ -413,7 +395,7 @@ export default class Sky {
     // lightning: the sky lights up for a moment, the open land a little; under rock and down a pit hardly
     // at all. Kept soft: a flash that turned the night to day (land, fog and sky near white, a torch's warm
     // light drowned in blue) read as the world vanishing and coming back, the far land melting into the fog
-    const flash = mood.cinder || mood.drift || eye !== 'air' ? 0 : wx.flash * (1 - Math.min(1, mood.cave ?? 0))
+    const flash = eye !== 'air' ? 0 : wx.flash * (1 - Math.min(1, mood.cave ?? 0))
     if (flash > 0) {
       u.uZenith.value.lerp(FLASH, flash * 0.35)
       u.uHorizon.value.lerp(FLASH, flash * 0.4)
@@ -424,26 +406,15 @@ export default class Sky {
       lightCol.lerp(FLASH, flash * 0.25)
       this.ambient.intensity += flash * 0.18
     }
-    // the least light: the Cinderlands glow red; Night Sight lifts it; Darkness closes the fog in
+    // the least light: Night Sight lifts it; Darkness closes the fog in
     const amb = terrainUniforms.uAmbient.value as THREE.Color
     amb.setRGB(0, 0, 0)
-    if (mood.cinder) {
-      amb.copy(CINDER_AMBIENT)
-      terrainUniforms.uSky.value = 0
-      this.ambient.intensity = 0.62
-      this.sunLight.intensity = 0.12
-    }
-    if (mood.drift) {
-      amb.copy(DRIFT_AMBIENT)
-      terrainUniforms.uSky.value = 0.55
-      lightCol.copy(DRIFT_LIGHT)
-    }
     if (mood.vision) {
-      amb.setRGB(Math.max(amb.r, VISION_AMBIENT.r), Math.max(amb.g, VISION_AMBIENT.g), Math.max(amb.b, VISION_AMBIENT.b))
+      amb.copy(VISION_AMBIENT)
       this.ambient.intensity = Math.max(this.ambient.intensity, 0.75)
     }
     // under rock: the fog sinks to black and closes in; the far plane follows it (never in front of the fog)
-    const cave = eye === 'air' && !mood.cinder && !mood.drift ? (mood.cave ?? 0) : 0
+    const cave = eye === 'air' ? (mood.cave ?? 0) : 0
     if (cave > 0.001) {
       this.fog.color.lerp(CAVE_FOG, cave)
       this.background.lerp(CAVE_FOG, cave)
@@ -464,8 +435,8 @@ export default class Sky {
       this.fog.near = 1
       this.fog.far = 9
     }
-    // the dome only in open air (under water, in lava, in the Cinderlands, the Drift and Darkness the flat colour)
-    this.dome.visible = eye === 'air' && open && !mood.cinder && !mood.drift && !mood.dark
+    // the dome only in open air (under water, in lava and Darkness the flat colour)
+    this.dome.visible = eye === 'air' && open && !mood.dark
     if (this.dome.visible) {
       u.uBelow.value.copy(this.fog.color)
       this.dome.position.copy(this.camera.position)
@@ -492,16 +463,16 @@ export default class Sky {
     // (the moon is up a while before sunset and after sunrise: faint by day, bright as the light goes)
     this.moonMaterial.opacity = clear * smoother((my + 0.2) / 0.18) * (1 - 0.85 * d)
     if (dusk > 0) this.sunMaterial.color.lerp(DUSK_SUN, dusk * 0.9)
-    this.sun.visible = eye === 'air' && open && dy > -0.2 && !mood.cinder && !mood.drift
-    this.moon.visible = eye === 'air' && open && my > -0.2 && !mood.cinder && !mood.drift
-    const starAlpha = mood.drift ? 1 : (1 - smoother(d / 0.7)) * (1 - oc)
+    this.sun.visible = eye === 'air' && open && dy > -0.2
+    this.moon.visible = eye === 'air' && open && my > -0.2
+    const starAlpha = (1 - smoother(d / 0.7)) * (1 - oc)
     this.starMaterial.opacity = starAlpha
-    this.stars.visible = eye === 'air' && open && starAlpha > 0.02 && !mood.cinder
+    this.stars.visible = eye === 'air' && open && starAlpha > 0.02
     this.stars.position.copy(cam)
     this.stars.rotation.set(0, 0, moonTurn)
 
     // clouds drift east; hidden on LOW and when the options turn them off
-    const showClouds = this.cloudsOn && quality.get().name !== 'LOW' && eye === 'air' && open && !mood.cinder && !mood.drift
+    const showClouds = this.cloudsOn && quality.get().name !== 'LOW' && eye === 'air' && open
     this.clouds.visible = showClouds
     if (showClouds) {
       this.cloudMaterial.color.setScalar(0.1 + 0.9 * d)

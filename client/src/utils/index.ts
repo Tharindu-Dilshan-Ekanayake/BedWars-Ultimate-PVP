@@ -108,7 +108,7 @@ if (typeof window !== 'undefined') {
 /**
  * Send only the first `n` items of a per-frame attribute (an instanced mesh's matrices, colours, tiles)
  * to the GPU when it is next drawn. Left alone, three sends the whole array every time: the pools are
- * sized for the busiest scene (420 dropped blocks, 320 crumbs), so a phone mining in One Block sent about
+ * sized for the busiest scene (420 dropped blocks, 320 crumbs), so a phone mining sent about
  * 8 MB a second for the few items and crumbs really showing. For buffers rewritten from slot 0 every frame
  * and drawn with count = n (the range is set again each time: three forgets it once sent). Nothing for
  * n <= 0 (a count of 0 makes WebGL 2 send the rest of the array).

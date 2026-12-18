@@ -330,7 +330,7 @@ export const B = {
   alembic: 1864,
   // content phase 10 (data/workshop.ts): the scholar's workstation
   lectern: 1866,
-  // content phase 11 (data/circuits.ts): circuits, pistons, machines, rails (encodings: sim/circuits.ts).
+  // content phase 11 (data/circuits.ts): circuits, pistons, machines, rails.
   // Every family with an on bit starts at an even id: `id & 1` is that bit.
   /** spark wire: power 0..15 */
   spark_wire_0: 1867,
@@ -410,7 +410,7 @@ export const B = {
   wall_lamp_n: 2376,
   /** coloured beds (BED_COLORS): colour * 8 + (head 4) + facing (the red one is bed_foot_n...) */
   color_bed_0: 2384,
-  /** Thirsty Moss drinks the poured water about it (sim/soak.ts) and becomes Soaked Moss (a furnace dries it again) */
+  /** Thirsty Moss drinks the poured water about it and becomes Soaked Moss (a furnace dries it again) */
   thirsty_moss: 2448,
   soaked_moss: 2449,
   /** players' asks (2026-12): autumn crowns in the autumn forest (generation 5): red oak, golden birch */
@@ -419,7 +419,7 @@ export const B = {
   /** cinderinum: a black-orange gem deep in Cinderlands rock (data/cinder.ts) */
   cinderinum_ore: 2452,
   cinderinum_block: 2453,
-  /** the Skylands (sim/skylands.ts, data/skylands.ts): sky islands over the clouds, skymond in their rock */
+  /** the Skylands (data/skylands.ts): sky islands over the clouds, skymond in their rock */
   skystone: 2454,
   skymond_ore: 2455,
   skymond_block: 2456,
@@ -427,6 +427,8 @@ export const B = {
   cloud_block: 2458,
   skystone_bricks: 2459,
   skybloom: 2460,
+  /** BedWars (sim/bedwars.ts): TNT, sold only in its shop; placed in a match it burns down and blows up (rooms/bedwars.ts) */
+  tnt: 2461,
   /** client only: chunk not loaded yet (solid, invisible, unbreakable) */
   unloaded: 255
 } as const

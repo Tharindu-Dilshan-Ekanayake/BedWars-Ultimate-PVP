@@ -8,9 +8,8 @@
  * - Chunk meshes are merged into 2 x 2 chunk regions by the worker
  *   (regions.ts): one opaque (+ one water) draw call per region, frustum
  *   culled per region. This side only turns them into meshes (uploads).
- * - Build Ground (gen GEN_GROUND): only the layout's chunks exist (sim/ground.ts chunkInLayout); the
- *   empty sky round it is never asked for, held or meshed, so a view over the whole ground costs only
- *   the ground's chunks.
+ * - BedWars (gen GEN_BEDWARS): only the map's chunks exist (inMap); the empty sky round the islands
+ *   is never asked for, held or meshed, so a view over the whole map costs only the map's chunks.
  * - Multiplayer ("remote"): a chunk's edits come from the server first
  *   (requestEdits -> receiveEdits); only then is the chunk generated, so the
  *   join cost depends on the view distance, never on the world's age.
@@ -25,8 +24,9 @@ import type { MeshArrays } from './mesher'
 import { SECTIONS, SectionCuller } from './sections'
 import { REGION, applyWrite, regionKeyOf, type PatchMsg, type RegionMsg, type VertexArrays } from './regions'
 import { atlasInWorker, cutoutTiles } from './atlas'
-import { GEN_GROUND } from '../../../server/src/sim/gens.ts'
-import { chunkInLayout } from '../../../server/src/sim/ground.ts'
+import { GEN_BEDWARS, GEN_LOBBY } from '../../../server/src/sim/gens.ts'
+import { bwChunkUsed } from '../../../server/src/sim/bedwars.ts'
+import { lobbyChunkUsed } from '../../../server/src/sim/lobby.ts'
 
 /** ask the server again for chunk edits that did not arrive in this time (ms) */
 const EDITS_RETRY_MS = 1500
@@ -156,10 +156,6 @@ export default class VoxelTerrain {
   gen = 0
   radius = 4
   active = false
-  /** called when chunk data for (cx, cz) arrives (the map draws it) */
-  onChunk: ((cx: number, cz: number) => void) | null = null
-  /** called after a block changed locally or from the server (the map redraws it) */
-  onEdit: ((x: number, y: number, z: number) => void) | null = null
   /** multiplayer: ask the server for these chunks' edits (flat [cx, cz, ...]) */
   requestEdits: ((flat: number[]) => void) | null = null
 
@@ -214,7 +210,7 @@ export default class VoxelTerrain {
   newWorld(seed: number, edits: Iterable<[string, number]> = [], remote = false, version = 1) {
     this.clearMeshes()
     this.gen++
-    this.layoutOnly = version === GEN_GROUND
+    this.inMap = version === GEN_BEDWARS ? bwChunkUsed : version === GEN_LOBBY ? lobbyChunkUsed : null
     this.world = new VoxelWorld(seed, { gen: { version } })
     this.world.loadEdits(edits)
     this.remote = remote
@@ -228,32 +224,17 @@ export default class VoxelTerrain {
     this.active = true
   }
 
-  /** Build Ground: only the layout's chunks are part of the world (the rest is empty sky, never loaded) */
-  private layoutOnly = false
+  /** Build Ground, BedWars: only the map's chunks are part of the world (the rest is empty sky, never loaded); null: every chunk */
+  private inMap: ((cx: number, cz: number) => boolean) | null = null
   /** is chunk (cx, cz) part of the world at all? */
   private exists(cx: number, cz: number) {
-    return !this.layoutOnly || chunkInLayout(cx, cz)
-  }
-
-  /**
-   * Build Ground: the lobby walked in before the room was joined (newWorld made it on this device, with no
-   * edits) becomes the room's. Its land does not depend on the seed (sim/ground.ts generateGround), so
-   * every chunk made here is the room's as generated: the land stays on screen, each chunk in use asks the
-   * server for its edits and they go in as they come (applyResync: a few blocks as live edits, a build
-   * made again in place). seed: the room's (the weather's).
-   */
-  goRemote(seed: number) {
-    if (!this.active || this.remote) return
-    this.world.seed = seed
-    this.remote = true
-    for (const key of this.requested.keys()) this.known.add(key)
-    this.resync()
+    return !this.inMap || this.inMap(cx, cz)
   }
 
   /** Back to the menu: forget everything. */
   stop() {
     this.active = false
-    this.layoutOnly = false
+    this.inMap = null
     this.clearMeshes()
     this.requested.clear()
     this.remote = false
@@ -316,7 +297,6 @@ export default class VoxelTerrain {
     if (this.remote && !this.known.has(chunkKey(Math.floor(x / CHUNK), Math.floor(z / CHUNK)))) return
     this.world.setBlock(x, y, z, id)
     this.worker.postMessage({ type: 'edit', x, y, z, id, urgent })
-    this.onEdit?.(x, y, z)
   }
 
   /** Chunk data around (x, z) is loaded (physics and spawning can start). */
@@ -443,8 +423,7 @@ export default class VoxelTerrain {
   }
 
   /**
-   * A chunk's edits again after a reconnect (or for the first time: the lobby walked in before the room
-   * was in, goRemote): a few blocks that changed go in as live edits would (the worker remeshes only what
+   * A chunk's edits again after a reconnect: a few blocks that changed go in as live edits would (the worker remeshes only what
    * they touch). Many (a build the chunk did not have) or an edit gone (never, unless the server lost it):
    * the chunk is made again in place from the server's list, its old mesh on screen until the new one is
    * in (no hole in the land). Not made yet: made with them.
@@ -488,7 +467,6 @@ export default class VoxelTerrain {
       const z = cz * CHUNK + ((i >> 4) & 15)
       this.world.setBlock(x, y, z, id)
       this.worker.postMessage({ type: 'edit', x, y, z, id, urgent: false })
-      this.onEdit?.(x, y, z)
     }
   }
 
@@ -676,7 +654,6 @@ export default class VoxelTerrain {
     if (!this.requested.has(key)) return
     if (m.type === 'data') {
       this.world.setChunkData(m.cx, m.cz, m.data)
-      this.onChunk?.(m.cx, m.cz)
     } else if (m.type === 'mesh') {
       if (!this.requested.get(key)) return
       // the search again only if what the chunk lets through changed (a block mined inside a hill

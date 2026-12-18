@@ -5,15 +5,14 @@ import { uploadFirst } from '../utils'
  * Other players' names over their heads, all in ONE draw call: the names are drawn once into a
  * 512 px atlas (again only when a name changes) and an instanced quad per player shows its cell,
  * always facing the camera. World-sized up close, never smaller on screen than at NEAR blocks,
- * fading out from FADE to FAR blocks. No DOM work per frame. A few fixed tags (the creatures': "Trader")
- * take a smaller atlas (`rows`), and a tag may have its own colour.
+ * fading out from FADE to FAR blocks. No DOM work per frame. Fixed labels (BedWars' generators: world
+ * bwLabels) take a smaller atlas (`rows`), and a tag may have its own colour.
  */
 const ATLAS = 512
 const CELL_W = 256
 const CELL_H = 32
 const COLS = ATLAS / CELL_W
 const ROWS = ATLAS / CELL_H
-export const MAX_TAGS = COLS * ROWS
 /** tag height (blocks) up close */
 const HEIGHT = 0.3
 const NEAR = 14
@@ -48,7 +47,7 @@ void main() {
 const dummy = new THREE.Object3D()
 
 export default class NameTags {
-  /** rows: the atlas's rows of two tags (ROWS: every player's; 1: two fixed tags, 512 x 32 px) */
+  /** rows: the atlas's rows of two tags (ROWS: every player's; fewer for a few fixed labels) */
   constructor(scene: THREE.Scene, rows = ROWS) {
     this.max = COLS * rows
     this.canvas.width = ATLAS
@@ -118,6 +117,13 @@ export default class NameTags {
 
   rename(cell: number, name: string) {
     if (cell >= 0 && this.names[cell] !== name) this.draw(cell, name)
+  }
+
+  /** the text's colour changed (BedWars: the player's team): drawn again only when it differs */
+  recolor(cell: number, color: string) {
+    if (cell < 0 || this.colors[cell] === color) return
+    this.colors[cell] = color
+    if (this.names[cell]) this.draw(cell, this.names[cell])
   }
 
   /** the frame starts: no tags yet */

@@ -111,8 +111,6 @@ body {
 }
 .connect-screen .cs-retry { z-index: 1; min-height: 18px; font-size: 13px; color: #cfd6c8; text-shadow: 1px 1px 0 #000; }
 .connect-screen .cs-buttons { z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.connect-screen .cs-row { display: flex; gap: 8px; width: min(360px, 88vw); }
-.connect-screen .cs-row .button { flex: 1 1 0; width: auto; margin: 0; }
 .connect-screen .button { width: min(360px, 88vw); margin: 0; box-sizing: border-box; border: 2px solid; border-color: #b9b9b9 #4a4a4a #4a4a4a #b9b9b9; box-shadow: 0 0 0 2px #111; text-shadow: 2px 2px 0 #333; }
 .connect-screen .cs-play { font-size: 1.4rem; background: linear-gradient(#5fc23f, #3e8f2a); border-color: #9be87c #24581a #24581a #9be87c; text-shadow: 2px 2px 0 #1d4a14; }
 .connect-screen .button:disabled { filter: saturate(0.6) brightness(0.85); cursor: progress; }
@@ -219,41 +217,10 @@ body {
 }
 
 .hidden {
-  /* must beat later display rules (.hud, .death, .bag, .air ...) */
+  /* must beat later display rules (.hud, .bag, .air ...) */
   display: none !important;
 }
 
-/* ---- the Guide: fills any screen; title and close on top, Close at the bottom, the cards scroll between ---- */
-.features {
-  z-index: 8;
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
-  user-select: none;
-}
-
-.features kbd {
-  display: inline-block;
-  min-width: 1.4em;
-  margin: 0 2px 0 0;
-  padding: 1px 5px;
-  font: 0.78rem/1.3 inherit;
-  font-family: inherit;
-  text-align: center;
-  color: #fff;
-  background: #6f6f6f;
-  border: 1px solid #000;
-  box-shadow: inset 1px 1px 0 #a4a4a4, inset -1px -2px 0 #4a4a4a;
-}
-
-/* short screens (a phone on its side): smaller head and foot, so more of the guide shows */
 .show {
   transition: opacity 0.5s ease-in-out;
   opacity: 100%;
@@ -428,29 +395,7 @@ body {
   transition: none;
 }
 
-.death {
-  z-index: 4;
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: rgba(120, 0, 0, 0.55);
-  color: white;
-  user-select: none;
-}
-.death h2 {
-  font-size: 2.6rem;
-  margin: 0 0 30px;
-  text-shadow: 3px 3px 0 #3f0000;
-}
-.death .button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-/* ---- inventory / crafting screen ---- */
+/* ---- inventory screen ---- */
 .inv-screen {
   z-index: 3;
   position: fixed;
@@ -482,12 +427,6 @@ body {
 .hotbar-grid {
   grid-template-columns: repeat(9, 56px);
 }
-.craft-grid {
-  grid-template-columns: repeat(2, 56px);
-}
-.craft-grid.three {
-  grid-template-columns: repeat(3, 56px);
-}
 .inv-screen .item {
   width: 56px;
   height: 56px;
@@ -507,161 +446,7 @@ body {
   gap: 16px;
   margin-bottom: 14px;
 }
-.inv-arrow {
-  font-size: 1.8rem;
-}
 
-/* ---- Recipe Book (beside the inventory; over it on narrow screens) ---- */
-.rb-toggle {
-  align-self: flex-start;
-  padding: 6px 8px;
-  font-family: inherit;
-  font-size: 0.8rem;
-  color: #fff;
-  background: #6f8f3a;
-  border: 2px solid #2f3f17;
-  box-shadow: inset 2px 2px 0 #9fbf5a;
-  cursor: pointer;
-}
-.recipe-book {
-  position: absolute;
-  top: -3px;
-  right: calc(100% + 10px);
-  bottom: -3px;
-  width: 292px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  box-sizing: border-box;
-  color: #3f3f3f;
-  background-color: #c6c6c6;
-  border: 3px solid;
-  border-color: #ffffff #555555 #555555 #ffffff;
-  box-shadow: 0 0 0 2px black;
-}
-.rb-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.rb-title {
-  font-size: 1rem;
-}
-.rb-close {
-  width: 26px;
-  height: 26px;
-  font: inherit;
-  color: #fff;
-  background: #8b8b8b;
-  border: 2px solid #373737;
-  cursor: pointer;
-}
-.rb-search {
-  padding: 5px 6px;
-  font: 0.9rem monospace;
-  color: #fff;
-  background: #000;
-  border: 2px solid #a0a0a0;
-}
-.rb-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-}
-.rb-tab {
-  padding: 3px 6px;
-  font-family: inherit;
-  font-size: 0.72rem;
-  color: #3f3f3f;
-  background: #a8a8a8;
-  border: 2px solid #6b6b6b;
-  cursor: pointer;
-}
-.rb-tab.selected {
-  color: #fff;
-  background: #6b6b6b;
-  border-color: #3f3f3f;
-}
-.rb-only {
-  font-size: 0.75rem;
-}
-.rb-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 46px);
-  gap: 3px;
-  align-content: start;
-}
-.inv-screen .item.rb-recipe {
-  position: relative;
-  width: 46px;
-  height: 46px;
-}
-.inv-screen .item.rb-recipe.craftable {
-  background-color: #7fa65a;
-}
-.inv-screen .item.rb-recipe.missing {
-  background-color: #a86a6a;
-}
-.inv-screen .item.rb-recipe.table {
-  background-color: #9a9a9a;
-  opacity: 0.65;
-}
-/* smelting: a hint, with a little flame corner */
-.inv-screen .item.rb-recipe.smelt::after {
-  content: '';
-  position: absolute;
-  right: 2px;
-  top: 2px;
-  width: 0;
-  height: 0;
-  border-left: 9px solid transparent;
-  border-top: 9px solid #e8761e;
-}
-/* not found yet: dimmed, a small lock in the corner (the tooltip still lists what it needs) */
-.inv-screen .item.rb-recipe.locked {
-  background-color: #7a7a7a;
-}
-.inv-screen .item.rb-recipe.locked .icon {
-  opacity: 0.35;
-  filter: grayscale(1);
-}
-.inv-screen .item.rb-recipe.locked::after {
-  content: '';
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 6px;
-  height: 5px;
-  background: #3a3a3a;
-  border-top: 3px solid transparent;
-  box-shadow: 0 -4px 0 -1px #3a3a3a;
-}
-.rb-empty {
-  grid-column: 1 / -1;
-  padding: 8px 2px;
-  font-size: 0.8rem;
-  color: #555;
-}
-.rb-status {
-  min-height: 2.6em;
-  font-size: 0.72rem;
-  line-height: 1.3;
-  color: #2f2f2f;
-}
-@media (max-width: 1180px) {
-  .recipe-book {
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    width: auto;
-    z-index: 2;
-  }
-}
 .cursor-stack {
   z-index: 5;
   position: fixed;
@@ -696,47 +481,11 @@ body {
   visibility: hidden;
 }
 
-.flame {
-  width: 18px;
-  height: 18px;
-  display: flex;
-  align-items: flex-end;
-  background: #8b8b8b;
-}
-
-/* ---- backpack screen (27 slots above the inventory) ---- */
+/* ---- a chest's slots (27 above the inventory) ---- */
 .pack-grid {
   grid-template-columns: repeat(9, 56px);
   margin-bottom: 10px;
 }
-.inv-screen .item.locked {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* ---- waypoint labels in the world ---- */
-.wp-labels {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  overflow: hidden;
-}
-.wp-label {
-  position: absolute;
-  left: 0;
-  top: 0;
-  white-space: nowrap;
-  padding: 1px 6px;
-  font: 13px monospace;
-  background: rgba(0, 0, 0, 0.45);
-  text-shadow: 1px 1px 0 #000;
-  will-change: transform;
-}
-
-/* ---- world map screen ---- */
-/* (laid over the map's box: the canvas's own pixel height never sizes the box. On an upright phone the box
-   kept the height of the last opening and pushed Close and the waypoints below a shorter screen) */
 
 /* ---- large chest (54 slots): smaller slots when the screen is short ---- */
 @media (max-height: 820px) {
@@ -756,7 +505,7 @@ body {
   }
 }
 
-/* ---- messages above the hotbar (respawn point set, can only sleep at night...) ---- */
+/* ---- messages above the hotbar ---- */
 .toast {
   position: fixed;
   left: 50%;
@@ -804,48 +553,6 @@ body.mobile.portrait .toast {
    over its last line), still above the crosshair */
 body.mobile:not(.portrait) .toast {
   top: max(28%, calc(124px + var(--safe-t, 0px)));
-}
-
-/* ---- a multiplayer world busy on another server ---- */
-.busy-panel {
-  position: fixed;
-  inset: 0;
-  z-index: 7;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
-  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
-  color: #fff;
-}
-.busy-box {
-  box-sizing: border-box;
-  width: min(520px, calc(100% - 32px));
-  padding: 18px;
-  text-align: center;
-  background: rgba(24, 18, 12, 0.95);
-  border: 2px solid #000;
-  box-shadow: inset 0 0 0 1px #5a5a5a;
-}
-.busy-title {
-  font-size: 1.1rem;
-  margin-bottom: 8px;
-}
-.busy-world,
-.busy-next {
-  font-size: 0.85rem;
-  color: #b0b0b0;
-  margin-bottom: 6px;
-}
-.busy-buttons {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 12px;
-}
-.busy-buttons .button {
-  width: 100%;
-  margin: 0;
 }
 
 /* ---- content phase 4: armour bar, equipment slots, the attack indicator ---- */
@@ -937,14 +644,10 @@ body.mobile:not(.portrait) .toast {
   .inv-screen .main-grid {
     margin-bottom: 6px;
   }
-  .inv-screen .craft-grid,
   .inv-screen .armor-grid {
     grid-template-columns: repeat(2, 40px);
   }
-  .inv-screen .craft-grid.three {
-    grid-template-columns: repeat(3, 40px);
-  }
-  .inv-screen .inv-craft {
+    .inv-screen .inv-craft {
     gap: 10px;
     margin-bottom: 6px;
   }
@@ -953,35 +656,7 @@ body.mobile:not(.portrait) .toast {
   }
 }
 
-/* ---- content phase 8: experience bar, enchantment glint, tooltips, altar / anvil / grindstone ---- */
-.xp-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -10px;
-  height: 6px;
-  background: #1b1b1b;
-  border: 1px solid #000;
-}
-.xp-fill {
-  height: 100%;
-  width: 0;
-  background: linear-gradient(#c8f56a, #6eb21e);
-  transition: width 0.2s;
-}
-.xp-level {
-  position: absolute;
-  left: 50%;
-  bottom: -6px;
-  transform: translateX(-50%);
-  color: #9cf04a;
-  font-size: 18px;
-  line-height: 1;
-  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
-}
-.xp-level:empty {
-  display: none;
-}
+/* ---- enchantment glint, tooltips ---- */
 /* an enchanted item glows violet (only opacity animates: cheap on phones) */
 .item.glint .icon {
   position: relative;
@@ -1023,10 +698,6 @@ body.mobile:not(.portrait) .toast {
 }
 .tip-name {
   color: #fff;
-}
-.tip-custom {
-  color: #8ff0ff;
-  font-style: italic;
 }
 .tip-ench {
   color: #b9a2ff;
@@ -1082,17 +753,6 @@ body.mobile:not(.portrait) .toast {
   .effects-list { top: 128px; right: 4px; }
   .effects-list .effect { font-size: 11px; }
 }
-
-/* narrow phones held upright: the trading screen shrinks to fit */
-/* content phase 11: machines (3 x 3) and funnels (a row of 5), centred over the inventory */
-.machine9-screen .pack-grid { grid-template-columns: repeat(3, 56px); justify-content: center; margin-bottom: 10px; }
-.machine5-screen .pack-grid { grid-template-columns: repeat(5, 56px); justify-content: center; margin-bottom: 10px; }
-@media (max-height: 520px) {
-  .machine9-screen .pack-grid { grid-template-columns: repeat(3, 40px); }
-  .machine5-screen .pack-grid { grid-template-columns: repeat(5, 40px); }
-}
-
-.item.trimmed::after { content: ''; position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; background: var(--trim); box-shadow: 0 0 0 1px #000; pointer-events: none; }
 
 /* ---- every screen size: the hotbar and HUD scale to fit (--k, ui/layout.ts); touch controls ---- */
 :root {
@@ -1150,12 +810,12 @@ body.portrait .touch-ui {
 }
 /* (body:has(> ...): these screens are children of body, and looking among body's ~60 children only
    matters: a plain body:has(...) searched the whole page, ~1500 elements, each time any element came or
-   went or changed its classes - with every block mined in One Block, 9-14 ms of a slow phone's frame) */
+   went or changed its classes - with every block mined, 9-14 ms of a slow phone's frame) */
 .touch-ui.hidden,
-body:has(> .worlds-screen:not(.hidden), > .menu:not(.hidden)) .touch-ui {
+body:has(> .menu:not(.hidden)) .touch-ui {
   display: none;
 }
-/* an inventory / chest / machine screen is open: only a close button (the inventory button). The UI
+/* the inventory or a chest is open: only a close button (the inventory button). The UI
    sets .inv-open on .touch-ui itself, so opening a screen restyles these few buttons only (a
    body:has(.inv-screen:not(.hidden)) rule restyled the whole page: a 40 ms stall on phones) */
 .touch-ui.inv-open {
@@ -1175,7 +835,7 @@ body:has(> .worlds-screen:not(.hidden), > .menu:not(.hidden)) .touch-ui {
 }
 /* ...and only it: Chat waits for the game. It goes to the
    top right corner, over the map's place: the HUD's places for the buttons (the portrait two-column stack,
-   beside the map sideways) lay over chest slots, the creative tabs and the recipe book's own x. The open
+   beside the map sideways) lay over chest slots. The open
    screen keeps clear of it (ui/layout.ts). (#touch-ui: above every layout's .tc-top rule) */
 .touch-ui.inv-open #tc-chat {
   display: none;
@@ -1293,36 +953,6 @@ body:has(> .worlds-screen:not(.hidden), > .menu:not(.hidden)) .touch-ui {
   grid-row: 2;
   border-radius: 50%;
 }
-/* creative: Fly / Land, a pill over Attack (only in creative) */
-.tc-fly {
-  display: none;
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 12px * var(--tc));
-  width: auto;
-  height: calc(44px * var(--tc));
-  padding: 0 calc(16px * var(--tc)) 0 calc(12px * var(--tc));
-  border-radius: 999px;
-  grid-auto-flow: column;
-  gap: calc(6px * var(--tc));
-  background: rgba(40, 92, 150, 0.55);
-  border-color: rgba(201, 236, 255, 0.75);
-  font: inherit;
-  font-size: calc(17px * var(--tc));
-  letter-spacing: 0.03em;
-}
-body.creative .tc-fly {
-  display: grid;
-}
-.tc-fly svg {
-  width: calc(22px * var(--tc));
-  height: calc(22px * var(--tc));
-}
-.tc-fly-label {
-  pointer-events: none;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
-}
-
 /* map, inventory, menu: top right */
 .tc-top {
   position: absolute;
@@ -1515,28 +1145,6 @@ body.mobile .bag .pack {
   width: 22px;
   height: 22px;
 }
-.xp-bar {
-  bottom: -14px;
-  height: 8px;
-  background: #1d3712;
-  border: 1px solid #050a03;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
-}
-.xp-fill {
-  background: linear-gradient(#d8ff86, #86d42f 55%, #5c9e1c);
-}
-/* the segments */
-.xp-bar::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(90deg, transparent 0 calc(100% / 18 - 2px), rgba(0, 0, 0, 0.6) calc(100% / 18 - 2px) calc(100% / 18));
-  pointer-events: none;
-}
-.xp-level {
-  bottom: -5px;
-}
-
 /* ---- Options (ui/options): a page per topic, two columns of the menu's buttons, sliders that look
    like buttons (a green fill and a knob), Done at the bottom; one column on narrow screens ---- */
 .options {
@@ -1844,8 +1452,6 @@ body:has(> .chat.hidden) #tc-chat {
 .menu *,
 .options,
 .options *,
-.rb-list,
-.rb-list *,
 .chat-log,
 .chat-log * {
   touch-action: pan-y;
@@ -1863,186 +1469,6 @@ body:has(> .chat.hidden) #tc-chat {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-
-/* ---- Creative (game mode) ---- */
-
-/* playing in creative: no hearts, hunger, armour, air or experience to show */
-body.creative .hud .hearts,
-body.creative .hud .hunger,
-body.creative .hud .armor-bar,
-body.creative .hud .air,
-body.creative .hud .xp-bar { display: none !important; }
-
-/* the creative inventory: the item list in place of the crafting grid (taller: the hotbar under it
-   is hidden while it is open, the screen has its own hotbar row) */
-.inv-screen.creative .inv-craft { display: none; }
-body.inv-creative .bag { visibility: hidden; }
-.creative-pane { margin-bottom: 8px; }
-.cr-tabs { display: flex; gap: 3px; margin-bottom: 6px; }
-.cr-tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 3px 4px;
-  font: inherit;
-  font-size: 0.72rem;
-  color: #3f3f3f;
-  background: #a8a8a8;
-  border: 2px solid;
-  border-color: #ffffff #555555 #555555 #ffffff;
-  cursor: pointer;
-}
-.cr-tab:hover { background: #bcbcbc; }
-.cr-tab.selected { background: #e2e2e2; border-color: #555555 #ffffff #ffffff #555555; }
-/* a picture on every tab; the chosen one's name on a line of its own below (it never spills over the tabs) */
-.cr-tab-name { margin: -2px 0 5px; font-size: 0.78rem; color: #3f3f3f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cr-tab-icon { flex: none; width: 20px; height: 20px; background: center / contain no-repeat; image-rendering: pixelated; }
-.cr-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
-.cr-search {
-  flex: 1;
-  height: 32px;
-  box-sizing: border-box;
-  padding: 4px 8px;
-  font: inherit;
-  font-size: 0.85rem;
-  color: #fff;
-  background: #000;
-  border: 2px solid #a0a0a0;
-  outline: none;
-}
-.cr-search:focus { border-color: #fff; }
-.inv-screen .item.cr-bin { position: relative; flex: none; width: 34px; height: 34px; }
-.inv-screen .item.cr-bin::after {
-  content: '\2716';
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1rem;
-  color: #b3261e;
-}
-.cr-list {
-  display: grid;
-  grid-template-columns: repeat(9, 56px);
-  grid-auto-rows: 56px;
-  align-content: start;
-  gap: 2px;
-  /* into the screen's right padding: room for the scroll bar */
-  width: calc(100% + 12px);
-  height: calc(56px * 4 + 6px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.cr-empty { padding: 8px 0; text-align: center; font-size: 0.85rem; }
-@media (max-height: 520px) {
-  .cr-tab { padding: 2px; }
-  .cr-tab-name { margin-bottom: 3px; font-size: 0.7rem; }
-  .cr-tab-icon { width: 18px; height: 18px; }
-  .cr-row { margin-bottom: 4px; }
-  .cr-search { height: 26px; font-size: 0.75rem; }
-  .inv-screen .item.cr-bin { width: 26px; height: 26px; }
-  .cr-list { grid-template-columns: repeat(9, 40px); grid-auto-rows: 40px; height: calc(40px * 3 + 4px); }
-  .creative-pane { margin-bottom: 4px; }
-}
-
-/* ---- writing on a sign ---- */
-.sign-editor {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
-}
-.sign-editor.hidden { display: none; }
-.sign-panel { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.sign-title { color: #fff; font-size: 1.1rem; text-shadow: 2px 2px 0 #000; }
-.sign-board {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: min(420px, 88vw);
-  padding: 14px 16px;
-  background:
-    repeating-linear-gradient(transparent 0 27px, rgba(80, 52, 24, 0.35) 27px 29px),
-    linear-gradient(#c49a62, #b0844c);
-  border: 4px solid #6b4a26;
-  box-shadow: 0 0 0 2px #111, 0 6px 0 2px rgba(0, 0, 0, 0.35);
-}
-.sign-line {
-  height: 30px;
-  padding: 0 6px;
-  font: inherit;
-  font-size: 1.15rem;
-  font-weight: 600;
-  text-align: center;
-  color: #2a1c0e;
-  background: transparent;
-  border: 2px solid transparent;
-  outline: none;
-}
-.sign-line:focus { border-color: rgba(60, 36, 14, 0.55); background: rgba(255, 240, 210, 0.18); }
-.sign-done {
-  min-width: 160px;
-  padding: 8px 18px;
-  font: inherit;
-  font-size: 1rem;
-  color: #fff;
-  text-shadow: 2px 2px 0 #3a3a3a;
-  background: #7d7d7d;
-  border: 2px solid;
-  border-color: #c6c6c6 #3b3b3b #3b3b3b #c6c6c6;
-  box-shadow: 0 0 0 2px #111;
-  cursor: pointer;
-}
-.sign-done:hover { background: #8f9bd6; }
-@media (max-height: 520px) {
-  .sign-board { padding: 8px 12px; }
-  .sign-line { height: 24px; font-size: 1rem; }
-  .sign-panel { gap: 6px; }
-}
-
-/* One Block (body.oneblock, ui/index.ts): no minimap and no map button; the effects go top left (under
-   the FPS counter when it shows) */
-body.oneblock .effects-list { top: calc(64px + var(--safe-t)); right: auto; left: calc(8px + var(--safe-l)); }
-body.oneblock:has(> .fps:not(.hidden)) .effects-list { top: calc(100px + var(--safe-t)); }
-
-body.mobile.oneblock:not(.portrait) .tc-top { right: calc(12px + var(--safe-r) + 176px + 10px); }
-
-/* Multiplayer on a phone held sideways: slimmer buttons and lines, so the list shows whole worlds (at 740 x 360
-   it had room for less than one row) */
-
-/* ---------------------------------------------------------------- achievements */
-
-/* ---- Invite a friend (ui/invite): the title's gift button, the pause menu's Invite, the card ---- */
-
-/* the pause menu's row (Guide hidden): Options, Achievements, Invite in one line, each as wide as its words
-   need, as wide as the title's row of three (the older rule made each button the whole row) */
-/* narrow, or a short landscape phone (the mode step's row of three reaches near the corner): only "Invite" */
-.invite {
-  z-index: 8;
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
-  text-shadow: 2px 2px 0 #000;
-}
-.invite.hidden { display: none; }
-
-/* touch: the joystick and buttons keep the corners; the tracker sits under the top edge still */
 
 /* ---- the world-entering screen (ui/enterScreen.ts): the boot screen's sunset sky and its fort (.fort: index.html) */
 .enter-screen {
@@ -2157,157 +1583,5 @@ body.mobile.portrait .tc-top { top: calc(56px + var(--safe-t)); }
 
 body.mobile.portrait .toast { top: max(28%, calc(206px + var(--safe-t, 0px) + 46px * var(--tc, 1))); }
 
-/* ---- Build Ground: the game's one mode (2026-12-16) ---- */
-/* the bar at the top middle in play (ui/ground): Build Ground / Lobby, and Invite in a private room.
-   Nothing of the game's at the top left (the user, 2026-12-16: Boxity's own menu is there); clear of the
-   touch buttons (top right; below the bar on a phone held upright) */
-.ground-bar {
-  position: fixed;
-  top: calc(10px + env(safe-area-inset-top, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 2;
-  display: flex;
-  gap: 8px;
-  pointer-events: none;
-}
-.ground-bar.hidden { display: none; }
-.ground-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px 4px;
-  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
-  font-size: 0.9rem;
-  color: #fff;
-  text-shadow: 1px 1px 0 #1d4a14;
-  background: linear-gradient(#5fc23f, #3e8f2a);
-  border: 2px solid;
-  border-color: #9be87c #24581a #24581a #9be87c;
-  box-shadow: 0 0 0 2px #111;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
-  user-select: none;
-}
-.ground-btn:active { transform: translateY(1px); }
-.ground-btn.hidden { display: none; }
-/* the local lobby: joining a room (a dot that pulses), in place of the buttons */
-.ground-status {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px 4px;
-  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
-  font-size: 0.9rem;
-  color: #fff;
-  text-shadow: 1px 1px 0 #222;
-  background: rgba(20, 20, 20, 0.62);
-  box-shadow: 0 0 0 2px #111;
-  white-space: nowrap;
-}
-.ground-status::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  background: #ffd84a;
-  animation: ground-status-pulse 1s steps(2, jump-none) infinite alternate;
-}
-@keyframes ground-status-pulse { to { opacity: 0.25; } }
-.ground-status.hidden { display: none; }
-body.mobile .ground-status { font-size: 0.8rem; padding: 4px 8px 3px; }
-/* on the ground: the way back, in the lobby's stone */
-.ground-btn.to-lobby {
-  background: linear-gradient(#9a9a9a, #6b6b6b);
-  border-color: #cfcfcf #3d3d3d #3d3d3d #cfcfcf;
-  text-shadow: 1px 1px 0 #333;
-}
-/* a little house (the lobby) */
-.ground-lobby-icon {
-  width: 14px;
-  height: 12px;
-  background: #fff;
-  clip-path: polygon(50% 0, 100% 45%, 86% 45%, 86% 100%, 14% 100%, 14% 45%, 0 45%);
-}
-/* three bricks (the ground: build) */
-.ground-build-icon {
-  width: 14px;
-  height: 12px;
-  background:
-    linear-gradient(#fff, #fff) 0 7px / 6px 5px no-repeat,
-    linear-gradient(#fff, #fff) 8px 7px / 6px 5px no-repeat,
-    linear-gradient(#fff, #fff) 4px 0 / 6px 5px no-repeat;
-}
-body.mobile .ground-btn { font-size: 0.8rem; padding: 4px 8px 3px; }
-.ground-invite {
-  background: linear-gradient(#4b93dc, #2d64aa);
-  border-color: #92c5f7 #1b3f6e #1b3f6e #92c5f7;
-  text-shadow: 1px 1px 0 #16365c;
-}
-/* a person with a plus */
-.ground-invite-icon {
-  width: 14px;
-  height: 12px;
-  background:
-    radial-gradient(circle at 5px 3.5px, #fff 3px, transparent 3.5px),
-    radial-gradient(ellipse at 5px 13px, #fff 5px, transparent 5.5px),
-    linear-gradient(#fff, #fff) 10px 5px / 4px 1.5px no-repeat,
-    linear-gradient(#fff, #fff) 11.25px 3.75px / 1.5px 4px no-repeat;
-}
-
-/* Build Ground with friends (ui/friends): the With Friends and Invite panels, in the busy panel's box */
-.friends-box { display: flex; flex-direction: column; gap: 10px; }
-.friends-box .busy-title { margin-bottom: 0; }
-.friends-box .button { width: 100%; margin: 0; box-sizing: border-box; }
-.friends-note { font-size: 0.85rem; color: #b0b0b0; }
-.friends-or { margin-top: 6px; font-size: 0.85rem; color: #d0d0d0; }
-.friends-join { display: flex; gap: 8px; margin: 0; }
-.friends-join input {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 8px;
-  font: inherit;
-  font-size: 1.1rem;
-  letter-spacing: 2px;
-  text-align: center;
-  text-transform: uppercase;
-  color: #fff;
-  background: #000;
-  border: 2px solid #a0a0a0;
-  border-radius: 0;
-  outline: none;
-}
-.friends-join input:focus { border-color: #fff; }
-.friends-join input::placeholder { letter-spacing: 0; text-transform: none; color: #777; }
-.friends-box .friends-join .button { width: auto; flex: 0 0 auto; padding-inline: 18px; }
-.friends-error { min-height: 1.1em; font-size: 0.85rem; color: #ff9c9c; }
-.friends-error.ok { color: #a8f08c; }
-.friends-code {
-  padding: 4px 0;
-  font-size: 2rem;
-  letter-spacing: 4px;
-  color: #fff6a8;
-  text-shadow: 2px 2px 0 #3a3000;
-  user-select: all;
-  -webkit-user-select: all;
-}
-.friends-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-/* Invite: the Boxity friends list (ui/friends InvitePanel) */
-.friends-box { max-height: calc(100% - 24px); overflow-y: auto; }
-.friends-list { display: flex; flex-direction: column; gap: 6px; max-height: min(34vh, 280px); overflow-y: auto; text-align: left; }
-.friends-list,
-.friends-list * { touch-action: pan-y; }
-.friend-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); }
-.friend-pfp { position: relative; flex: 0 0 32px; height: 32px; overflow: hidden; display: grid; place-items: center; font-size: 1rem; color: #fff; background: #4b6cb7; border-radius: 50%; }
-.friend-pfp img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.friend-who { flex: 1; min-width: 0; }
-.friend-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.friend-status { font-size: 0.75rem; color: #9a9a9a; }
-.friend-status::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #777; vertical-align: 1px; }
-.friend-here .friend-status, .friend-on .friend-status { color: #a8f08c; }
-.friend-here .friend-status::before, .friend-on .friend-status::before { background: #5fd23f; }
-.friend-busy .friend-status { color: #f0d68c; }
-.friend-busy .friend-status::before, .friend-away .friend-status::before { background: #e0b53a; }
-.friends-box .button.friend-invite { width: auto; flex: 0 0 auto; padding: 4px 14px; font-size: 0.95rem; }
-.friends-box .button.friend-invite:disabled { filter: saturate(0.4) brightness(0.8); cursor: default; }
-.friends-row .button:only-child { grid-column: 1 / -1; }
+/* the lobby (ui/lobby.ts): nobody is hurt or hungry there, so no hearts or food */
+body.lobby .hud { display: none !important; }

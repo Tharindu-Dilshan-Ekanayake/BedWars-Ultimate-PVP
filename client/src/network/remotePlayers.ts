@@ -2,13 +2,13 @@ import * as THREE from 'three'
 import { RemoteAvatar, type AvatarPose } from '../bloxity/avatar'
 import { boxity } from '../bloxity'
 import { quality } from '../bloxity/quality'
-import { ACT_HURT, ACT_SIT, ACT_SNEAK, EYE_HEIGHT as SHARED_EYE, PLAYER_HEIGHT, SNEAK_EYE_HEIGHT } from '../../../server/src/sim/constants.ts'
+import { ACT_HURT, ACT_SNEAK, EYE_HEIGHT as SHARED_EYE, PLAYER_HEIGHT, SNEAK_EYE_HEIGHT } from '../../../server/src/sim/constants.ts'
 import { STEP_EVERY, STEP_FIRST } from '../audio/underfoot'
 import NameTags from './nameTags'
 import { addHeldLight, heldGlow } from '../voxel/heldLight'
 import { Track, type Pose } from './interp'
 import { frameNow, isMobile, uploadFirst } from '../utils'
-import { ROOM_SEATS } from '../../../server/src/sim/ground.ts'
+import { AVATAR_SEATS as ROOM_SEATS } from '../../../server/src/sim/modes.ts'
 
 // Rendering for other players.
 //  - Everybody: 2 instanced meshes (body + head) = 2 draw calls, always.
@@ -97,6 +97,8 @@ export type PlayerSnapshot = {
   act?: number
   swing?: number
   dead?: boolean
+  /** BedWars: their team (0 none) */
+  team?: number
 }
 
 type Tracked = {
@@ -133,6 +135,8 @@ type Tracked = {
   stepDist: number
   /** how bright what they hold glows (a torch, a lantern...: heldLight.ts; 0 none) */
   glow: number
+  /** BedWars: their team (the name tag's colour) */
+  team: number
 }
 
 const parseJson = (s: string | undefined): Record<string, never> => {
@@ -281,7 +285,7 @@ export default class RemotePlayers {
       s = {
         x: p.x, y: p.y, z: p.z, ry: p.ry, track: new Track(this.now, p.x, p.y, p.z, p.ry), seen: 0, since: this.now, root, avatar: null, dist: Infinity,
         equipped: '', proportions: '', emote: '', emoteAt: 0, playerId: p.playerId || id, moving: false,
-        cell: -1, name: '', glow: 0,
+        cell: -1, name: '', glow: 0, team: 0,
         pose: { speed: 0, pitch: 0, act: 0, swing: 0, crouch: 0, held: '', off: '' },
         struckAt: -1e9, hurtBit: false, hurtShown: false, hurtFrom: -1e9, stepDist: STEP_EVERY - STEP_FIRST
       }
@@ -328,8 +332,8 @@ export default class RemotePlayers {
     }
 
     // their footsteps when near, in our rhythm: main plays them on what they stand on (nothing in the
-    // air or the water). None sneaking or sitting; a jump across the map is not a walk
-    if ((p.act ?? 0) & (ACT_SNEAK | ACT_SIT) || walked > 1.5 || s.dist > STEP_NEAR * STEP_NEAR) s.stepDist = STEP_EVERY - STEP_FIRST
+    // air or the water). None sneaking; a jump across the map is not a walk
+    if ((p.act ?? 0) & ACT_SNEAK || walked > 1.5 || s.dist > STEP_NEAR * STEP_NEAR) s.stepDist = STEP_EVERY - STEP_FIRST
     else if ((s.stepDist += walked) >= STEP_EVERY) {
       s.stepDist = 0
       this.onStep?.(s.x, s.y - EYE_HEIGHT, s.z)
@@ -405,12 +409,17 @@ export default class RemotePlayers {
   /** the name over a player's head (the GPU places, sizes and fades it) */
   private nameTag(s: Tracked, p: PlayerSnapshot) {
     const name = p.displayName || p.username || ''
+    const team = p.team ?? 0
+    if (team !== s.team) {
+      s.team = team
+      this.tags.recolor(s.cell, this.teamColors[team] ?? '#fff')
+    }
     if (name !== s.name) {
       s.name = name
       if (!name) {
         this.tags.release(s.cell)
         s.cell = -1
-      } else if (s.cell < 0) s.cell = this.tags.take(name)
+      } else if (s.cell < 0) s.cell = this.tags.take(name, this.teamColors[s.team] ?? '#fff')
       else this.tags.rename(s.cell, name)
     }
     if (s.cell < 0 || s.dist >= NAME_FAR * NAME_FAR) return
@@ -438,7 +447,8 @@ export default class RemotePlayers {
     const tris = this.peakTris
     this.peakCalls = this.peakTris = 0
     const triBudget = TRI_BUDGET[preset.name]
-    // (never fewer than a Build Ground room's other players: everyone keeps their real avatar, the user 2026-12-16)
+    // (never fewer than a Doubles room's other players: they keep their real avatar, the user 2026-12-16;
+    // in the bigger rooms the farthest are drawn simpler while a phone is busy)
     const floor = Math.min(base, ROOM_SEATS - 1)
     if (base === 0) this.dressCap = 0
     else if (calls > CALL_BUDGET * 0.92 || tris > triBudget * 0.92 || quality.fps < 45) this.dressCap = Math.max(floor, this.dressCap - 1)
@@ -487,6 +497,13 @@ export default class RemotePlayers {
     const s = this.tracked.get(sessionId)
     if (!s) return
     boxity.attachBubble(THREE, s.root, { userId: '', username: name, text, isGif: false, at: Date.now(), isLocalPlayer: false })
+  }
+
+  /** BedWars: the name tag colour of each team (index: team id; none: white) */
+  teamColors: readonly string[] = []
+  /** a player's team as last drawn (0 none or unknown) */
+  teamOf(id: string) {
+    return this.tracked.get(id)?.team ?? 0
   }
 
   /** how far along the ray the last pick hit (blocks) */

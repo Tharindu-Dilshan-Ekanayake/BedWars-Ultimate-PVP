@@ -3,9 +3,9 @@
  * game's page lists them, each with a Join button (it opens the game with ?roomId=, network/index.ts).
  *
  * Only on a Legion deployment, which injects MATCHMAKER_REPORT_URL, BLOXITY_REPORT_TOKEN and BLOXITY_GAME_ID;
- * anywhere else (local, a load test) it does nothing. Only this pod's rooms are sent; private rooms (With
- * Friends: only those invited or with the code come in) are counted in `players` but never listed. A failed
- * report is ignored: the next one, 2 s later, says it all again.
+ * anywhere else (local, a load test) it does nothing. Only this pod's rooms are sent: the lobbies and the
+ * match rooms still waiting for players; a match running makes its room private, counted in `players` but
+ * never listed. A failed report is ignored: the next one, 2 s later, says it all again.
  */
 import { matchMaker } from 'colyseus'
 
@@ -38,7 +38,7 @@ export const installRoomReporter = () => {
           maxClients: r.maxClients,
           locked: !!r.locked,
           private: false,
-          // a Build Ground room never starts a round: it is always open to come in
+          // (a listed room has not started: a lobby never does, a match room is still waiting for players)
           started: false,
           metadata
         })

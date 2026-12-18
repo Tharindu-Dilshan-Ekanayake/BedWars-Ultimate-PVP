@@ -3,8 +3,8 @@
  * potion and a splash potion, in its plain, long and strong forms, and the brewing recipes that
  * make them. Nothing here is written out one by one.
  */
-import { BASE_REAGENT, EFFECTS, LONG_REAGENT, POTION_TYPES, SOUR_REAGENT, SPLASH_REAGENT, STRONG_REAGENT } from './data/effects.ts'
-import type { ItemData, PotionType, RecipeData } from './types.ts'
+import { EFFECTS, POTION_TYPES } from './data/effects.ts'
+import type { ItemData, PotionType } from './types.ts'
 
 export type PotionForm = '' | '_long' | '_strong'
 const effectName = (id: string) => EFFECTS.find(e => e.id === id)?.name ?? id
@@ -40,26 +40,3 @@ export const potionItems = (): ItemData[] =>
       })
     )
   )
-
-export const brewingRecipes = (): RecipeData[] => {
-  const out: RecipeData[] = [{ id: 'brew_murky_draught', type: 'brewing', input: 'water_bottle', reagent: BASE_REAGENT, result: { item: 'murky_draught' } }]
-  const add = (input: string, reagent: string, result: string) => out.push({ id: `brew_${result}_from_${input}`, type: 'brewing', input, reagent, result: { item: result } })
-  for (const t of POTION_TYPES) {
-    if (t.found) continue
-    if (t.reagent) add('murky_draught', t.reagent, potionId(t.id))
-    if (t.long) add(potionId(t.id), LONG_REAGENT, potionId(t.id, '_long'))
-    if (t.strong !== undefined) add(potionId(t.id), STRONG_REAGENT, potionId(t.id, '_strong'))
-    // souring turns one potion into another (the same form where the new type has it)
-    for (const src of t.sour ?? []) {
-      if (src === 'water') {
-        add('water_bottle', SOUR_REAGENT, potionId(t.id))
-        continue
-      }
-      const from = POTION_TYPES.find(p => p.id === src)!
-      for (const form of formsOf(from)) add(potionId(src, form), SOUR_REAGENT, potionId(t.id, formsOf(t).includes(form) ? form : ''))
-    }
-  }
-  // gunpowder makes any drinkable potion a splash potion
-  for (const t of POTION_TYPES) for (const form of formsOf(t)) add(potionId(t.id, form), SPLASH_REAGENT, potionId(t.id, form, true))
-  return out
-}

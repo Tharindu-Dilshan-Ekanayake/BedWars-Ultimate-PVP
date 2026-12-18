@@ -54,8 +54,6 @@ export const addHeldLight = (x: number, y: number, z: number, glow: number, seed
   lights[i + 3] = glow * HELD_SHARE + flicker
 }
 
-export const heldLightCount = () => count
-
 /** the frame's lights to the shader */
 export const endHeldLights = () => {
   terrainUniforms.uHeldN.value = count

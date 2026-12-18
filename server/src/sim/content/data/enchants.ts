@@ -43,9 +43,3 @@ export const ENCHANTS: EnchantData[] = [
   { id: 'clinging', name: 'Curse of Clinging', max: 1, on: ['armor'], weight: 1, cost: [25, 0], treasure: true, curse: true, text: 'Cannot be taken off' },
   { id: 'fading', name: 'Curse of Fading', max: 1, on: ['durable'], weight: 1, cost: [25, 0], treasure: true, curse: true, text: 'Vanishes when you die' }
 ]
-
-/** how well items take enchantments at the altar, by tool / armour tier (bows, books: 1) */
-export const ENCHANTABILITY: { tools: Record<string, number>; armor: Record<string, number> } = {
-  tools: { wood: 15, stone: 5, copper: 12, bronze: 11, iron: 14, ruby: 12, diamond: 10, gold: 22, skymond: 16, cinderinum: 12 },
-  armor: { leather: 15, copper: 10, gold: 25, bronze: 11, iron: 9, ruby: 12, diamond: 10, skymond: 16, cinderinum: 12 }
-}

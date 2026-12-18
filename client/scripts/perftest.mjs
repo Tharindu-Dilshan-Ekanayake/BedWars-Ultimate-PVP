@@ -1,20 +1,23 @@
 #!/usr/bin/env node
 /**
- * Performance test (Build Ground): the game's heaviest views, in a real room of the game server, in headless
+ * Performance test (BedWars): the game's heaviest views, in a real match room of the game server, in headless
  * Chrome on a desktop (HIGH, 2x pixels) and a phone (LOW, CPU 4x slower), against the budgets.
  *
  *   npm run build                (once: the test runs server/build)
  *   npm run perftest             (needs Chrome or Edge; CHROME_PATH chooses one)
  *   npm run perftest -- --only phone
  *
- * The page joins a room by itself, as the game does. Views: the lobby; the whole layout from above (the
- * lobby, the gate and the 160 x 160 ground); the whole ground built full (towers of mixed blocks, glass and
- * lamps: the faces a busy room shows) by day and at night (the lamps' halos); a 20 x 20 field of spark wire switched every
- * half second (a remesh every time). The builds are put into the browser's copy of the world only: the
- * test measures drawing, the server's side is the load test's. In each view the terrain settles, then the
- * camera turns slowly for 3 s while frames, draw calls and triangles are counted, with the main thread's
- * busy time per frame (Chrome's TaskDuration: script, style, GC, WebGL calls) and the longest task. Exits 1
- * when a budget breaks.
+ * The page opens in the lobby by itself, as the game does: the lobby is measured (its island, the four
+ * portals' veils and names), then the player walks into the Doubles portal and the page joins a match (the
+ * portal's way in, end to end); alone, the match waits. Views: the lobby; the glass waiting room;
+ * the whole map from above (four islands, the diamond islands, the middle) as made; a team's island looking
+ * across; a late match (bridges to the middle and between islands, every bed under three layers of blocks,
+ * pop-up towers, sky bases and scattered wool) from above by day and from an island at night; a 20 x 20
+ * patch of wool changed every half second (a remesh every time, far more than 8 players do). The builds are
+ * put into the browser's copy of the world only: the test measures drawing, the server's side is the load
+ * test's. In each view the terrain settles, then the camera turns slowly for 3 s while frames, draw calls and
+ * triangles are counted, with the main thread's busy time per frame (Chrome's TaskDuration: script, style,
+ * GC, WebGL calls) and the longest task. Exits 1 when a budget breaks.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
@@ -104,16 +107,13 @@ for (const d of devices) {
     await page.eval(`(() => { localStorage.clear(); return 0 })()`)
     await page.goto(url)
     for (let i = 0; i < 240 && !(await page.eval('!!window.__game').catch(() => false)); i++) await sleep(250)
-    // the page joins a room by itself (Build Ground; walking in the lobby made on the page meanwhile: the
-    // room's takes its place, world.local off)
-    for (let i = 0; i < 160 && !(await page.eval('__game.ui.playing && !__game.world.local && __game.network.connected && __game.terrain.isReady(__game.control.body.x, __game.control.body.z)').catch(() => false)); i++) await sleep(250)
-    if (!(await page.eval('__game.ui.playing && __game.network.connected'))) throw new Error('the page did not join a room')
+    // the page goes into the lobby by itself
+    const ready = what => `__game.ui.playing && __game.world.${what} && __game.network.connected && __game.terrain.isReady(__game.control.body.x, __game.control.body.z)`
+    for (let i = 0; i < 160 && !(await page.eval(ready('lobby')).catch(() => false)); i++) await sleep(250)
+    if (!(await page.eval('__game.ui.playing && __game.world.lobby && __game.network.connected'))) throw new Error('the page did not open in the lobby')
     await page.eval(`(async () => {
       window.G = __game; G.quality.set('${d.preset}')
-      const b = await import('${SIM}/blocks.ts'); window.B = b.B
-      window.GR = await import('${SIM}/ground.ts')
-      // no falling, no hunger in the way of the views (Build Ground is creative anyway)
-      G.control.setFlying(true)
+      window.LB = await import('${SIM}/lobby.ts')
       return 0
     })()`)
     // the main thread's busy time (seconds, all tasks so far): read before and after each view
@@ -162,74 +162,96 @@ for (const d of devices) {
       log(`  ${name}: ${m.fps} fps (95 %: ${m.p95}), ${m.calls} calls, ${Math.round(m.tris / 1000)}k tris, ${m.work} ms work a frame, longest task ${m.longest || '< 50'} ms, view ${radius} chunks ${ok ? '' : '<- over budget'}`)
     }
     const play = js => page.eval(`(() => { ${js}; return 0 })()`)
-    // 1. the lobby (where the room starts)
-    await play(`const s = GR.LOBBY_SPAWN; G.control.teleport(s.x, s.y + 1, s.z); G.control.camera.rotation.set(-0.1, 0, 0, 'YXZ')`)
+    // 0. the lobby from its plaza: the island, the four portals (veils, names, signs)
+    await play(`const s = LB.LOBBY_SPAWN; G.control.teleport(s.x, s.y, s.z); G.control.camera.rotation.set(-0.1, 0, 0, 'YXZ')`)
     await measure('the lobby')
-    // 2. the whole layout from above: the lobby, the gate and the ground beyond it
-    await play(`G.control.teleport(0.5, GR.GROUND_Y + 40, 10.5); G.control.camera.rotation.set(-0.45, 0, 0, 'YXZ')`)
-    await measure('the ground from above')
-    // 3. the whole ground built full: towers of mixed blocks every other column (up to 20 high), glass
-    // and lamps among them; the player just past the gate. Into the browser's world copy (only the chunks
-    // it has: the ones in view; a part out of view would not be drawn either), once the land round the
-    // gate is in
-    await play(`const h = GR.GROUND_GATE; G.control.teleport(h.x, h.y + 6, h.z); G.control.camera.rotation.set(-0.15, 0, 0, 'YXZ')`)
-    await settle()
-    await play(`const blocks = [B.stone_bricks, B.oak_planks, B.glass, B.bricks, B.white_wool, B.oak_log, B.cobblestone, B.sandstone]
-      const lamps = [B.lantern, B.torch]
-      window.__built = 0
-      const ox = GR.GROUND_X0, oz = GR.GROUND_Z0
-      for (let x = 2; x < GR.GROUND_SIZE - 2; x += 2) for (let z = 2; z < GR.GROUND_SIZE - 2; z += 2) {
-        const h = 3 + ((x * 7 + z * 13) % 18)
-        for (let y = 0; y < h; y++) G.terrain.setBlock(ox + x, GR.GROUND_Y + 1 + y, oz + z, blocks[(x + y + z) % blocks.length])
-        if ((x + z) % 8 === 0) G.terrain.setBlock(ox + x, GR.GROUND_Y + 1 + h, oz + z, lamps[(x + z) % 2])
-        window.__built += h
-      }`)
-    log(`  (${await page.eval('window.__built')} blocks put on the ground, ${await page.eval('G.terrain.world.editCount')} of them in chunks the browser has)`)
-    await sleep(3000)
-    await measure('the ground built full (day)')
-    // 4. the same at night: the lamps glow (MEDIUM / HIGH: their halos)
-    await play(`G.eventKnobs.force({ timeOfDay: 'night' })`)
-    await sleep(6000)
-    await measure('the ground built full (night)')
-    await play(`G.eventKnobs.force(null)`)
-    await sleep(3000)
-    // 5. a 20 x 20 field of spark wire on the ground, switched every half second (each switch remeshes
-    // the chunks under it, as the server's block changes would)
-    const f = await page.eval(`({ x: -10, z: GR.GROUND_Z1 - 60, y: GR.GROUND_Y + 1 })`)
-    await play(`for (let x = -2; x <= 22; x++) for (let z = -2; z <= 22; z++) for (let y = 0; y < 24; y++) G.terrain.setBlock(${f.x} + x, ${f.y} + y, ${f.z} + z, 0)
-      for (let x = 0; x < 20; x++) for (let z = 0; z < 20; z++) G.terrain.setBlock(${f.x} + x, ${f.y}, ${f.z} + z, (x + z) % 7 === 3 ? B.spark_lamp : B.spark_wire_0)
-      G.control.teleport(${f.x} + 10.5, ${f.y} + 4, ${f.z} + 26.5); G.control.camera.rotation.set(-0.4, 0, 0, 'YXZ')
-      let on = false
-      window.__flip = setInterval(() => { on = !on; for (let x = 0; x < 20; x++) for (let z = 0; z < 20; z++) if ((x + z) % 7 !== 3) G.terrain.setBlock(${f.x} + x, ${f.y}, ${f.z} + z, B.spark_wire_0 + (on ? 15 : 0)) }, 500)`)
-    await measure('a 400-wire field being switched')
-    await play(`clearInterval(window.__flip)`)
-    // 6. a city on the ground (the modern world, data/city.ts): 36 cars (12 blocks each) in a car park on
-    // asphalt, and 144 city things (sofas, TVs, benches, signs, hoops...) beside it
-    const c = await page.eval(`({ x: 20, z: GR.GROUND_Z1 - 110, y: GR.GROUND_Y + 1 })`)
+    // into the Doubles portal: the page leaves the lobby for a Doubles match (the mouse kept, no click)
+    await play(`const p = LB.PORTALS[1]; G.control.teleport(p.cx + 0.5, LB.LOBBY_Y + 1, p.cz + 0.5)`)
+    for (let i = 0; i < 160 && !(await page.eval(ready('bedwars')).catch(() => false)); i++) await sleep(250)
+    if (!(await page.eval('__game.ui.playing && __game.world.bedwars && __game.network.connected && __game.network.room.name === "bedwars"'))) throw new Error('walking into the Doubles portal did not join a Doubles match')
+    log('  (walked into the Doubles portal: in a Doubles match)')
     await page.eval(`(async () => {
-      const S = await import('${SIM}/shapes.ts'), C = await import('${SIM}/content/index.ts')
-      const id = (name, facing = 0) => C.BLOCK_DATA.find(b => b && b.name === name && (b.shape?.facing ?? 0) === facing && (b.model?.part ?? 0) === 0)?.id ?? C.BLOCK_DATA.find(b => b && b.name === name).id
-      const T = G.terrain, x0 = ${c.x}, z0 = ${c.z}, y0 = ${c.y}
-      for (let x = -2; x < 46; x++) for (let z = -2; z < 32; z++) { T.setBlock(x0 + x, y0 - 1, z0 + z, id('asphalt')); for (let y = 0; y < 22; y++) T.setBlock(x0 + x, y0 + y, z0 + z, 0) }
-      const cars = ['red', 'blue', 'white', 'black', 'silver', 'green', 'taxi', 'police'], parts = []
-      for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
-        const first = id(cars[(i + j) % cars.length] + '_car', (i + j) % 4), x = x0 + i * 3 + 1, z = z0 + j * 5 + 2
-        T.setBlock(x, y0, z, first); S.modelParts(first, x, y0, z, parts)
-        for (let k = 0; k < parts.length; k += 4) T.setBlock(parts[k], parts[k + 1], parts[k + 2], parts[k + 3])
-      }
-      const things = ['bench', 'fire_hydrant', 'trash_bin', 'traffic_cone', 'grey_sofa', 'blue_sofa', 'television', 'computer', 'fridge', 'kitchen_counter', 'stove', 'toilet', 'swing', 'slide', 'fountain', 'football_goal', 'basketball_hoop', 'flower_box', 'traffic_light', 'stop_sign', 'air_conditioner', 'washing_machine', 'wardrobe', 'road_barrier']
-      for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) T.setBlock(x0 + 21 + i * 2, y0, z0 + j * 2, id(things[(i * 12 + j) % things.length], (i + j) % 4))
-      G.control.teleport(x0 + 22, y0 + 12, z0 + 44); G.control.camera.rotation.set(-0.4, 0, 0, 'YXZ')
+      const b = await import('${SIM}/blocks.ts'); window.B = b.B
+      const C = await import('${SIM}/content/index.ts')
+      window.ID = name => C.BLOCK_DATA.find(x => x && x.name === name).id
+      window.BW = await import('${SIM}/bedwars.ts')
+      // no falling into the void in the way of the views
+      G.control.voidKillY = null
+      G.control.setFlying(true)
+      // the generators' labels as in a match (ui/bedwars: one atlas, one draw call)
+      const L = G.world.bwLabels()
+      BW.DIAMOND_GENS.forEach((g, i) => L.set(i, 'Diamond II · 12s', '#5ee8e8', g.x, g.y + 2.4, g.z))
+      BW.JADE_GENS.forEach((g, i) => L.set(BW.DIAMOND_GENS.length + i, 'Jade I · 30s', '#4cd964', g.x, g.y + 2.4, g.z))
       return 0
     })()`)
+    // 1. the glass waiting room (where every match starts)
+    await play(`const s = BW.WAIT_SPOT; G.control.teleport(s.x, s.y, s.z); G.control.camera.rotation.set(-0.2, 0, 0, 'YXZ')`)
+    await measure('the waiting room')
+    // 2. the whole map from above, as made
+    await play(`G.control.teleport(0.5, BW.BW_Y + 45, 56.5); G.control.camera.rotation.set(-0.6, 0, 0, 'YXZ')`)
+    await measure('the whole map from above')
+    // 3. a team's island, looking across to the middle
+    await play(`const t = BW.TEAMS[0], s = BW.teamSpawn(t); G.control.teleport(s.x, s.y + 2, s.z); G.control.camera.rotation.set(-0.1, BW.teamYaw(t), 0, 'YXZ')`)
+    await measure('on an island')
+    // 4. a late match: what 8 players build in a long game, into the browser's world copy (only where the map
+    // has no block: the islands stay as made)
+    await play(`const T = G.terrain, Y = BW.BW_Y, air = (x, y, z) => T.getBlock(x, y, z) === 0
+      window.__built = 0
+      const put = (x, y, z, id) => { if (BW.bwMayPlace(x, y, z) && air(x, y, z)) { T.setBlock(x, y, z, id); window.__built++ } }
+      const wool = BW.TEAMS.map(t => ID(t.dye + '_wool')), glass = BW.TEAMS.map(t => ID(t.dye + '_stained_glass')), clay = BW.TEAMS.map(t => ID(t.dye + '_terracotta'))
+      // a 2-wide bridge from (x0, z0) to (x1, z1) at the map's floor
+      const bridge = (x0, z0, x1, z1, id) => { const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0)); for (let i = 0; i <= n; i++) { const x = Math.round(x0 + (x1 - x0) * i / n), z = Math.round(z0 + (z1 - z0) * i / n); put(x, Y, z, id); put(x + 1, Y, z, id); put(x, Y, z + 1, id) } }
+      BW.TEAMS.forEach((t, k) => {
+        // to the middle, and to the two diamond islands beside it
+        bridge(t.cx, t.cz, 0, 0, wool[k])
+        for (const g of BW.DIAMOND_GENS) if (Math.hypot(g.x - t.cx, g.z - t.cz) < 45) bridge(t.cx, t.cz, Math.floor(g.x), Math.floor(g.z), wool[k])
+        // the bed under three layers: wool, planks or clay, then glass or obsidian
+        const bed = BW.teamBed(t), cells = [bed.foot, bed.head], layers = [wool[k], wool[k], k % 2 ? B.oak_planks : clay[k], k % 2 ? glass[k] : B.obsidian, B.obsidian]
+        for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+          const x = bed.foot.x + dx, z = bed.foot.z + dz, d = Math.min(...cells.map(c => Math.abs(c.x - x) + Math.abs(c.z - z)))
+          if (d > 3) continue
+          for (let y = bed.y; y <= bed.y + 3 - d; y++) { const level = d + (y - bed.y); if (level > 0) put(x, y, z, layers[Math.min(layers.length - 1, level - 1)]) }
+        }
+        // two pop-up towers on its bridge to the middle
+        for (const f of [0.35, 0.65]) {
+          const ox = Math.round(t.cx * (1 - f)), oz = Math.round(t.cz * (1 - f))
+          for (const c of BW.TOWER_CELLS) put(ox + c.dx, Y + 1 + c.dy, oz + c.dz, c.ladder ? B.ladder_n : wool[k])
+        }
+        // a sky base: a sandstone pillar up to a planks floor by the middle
+        const sx = Math.round(t.cx * 0.3 + t.rx * 8), sz = Math.round(t.cz * 0.3 + t.rz * 8)
+        for (let y = Y + 1; y < Y + 18; y++) put(sx, y, sz, B.sandstone)
+        for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) put(sx + dx, Y + 18, sz + dz, B.oak_planks)
+      })
+      // the diamond islands joined in a ring
+      const D = BW.DIAMOND_GENS.map(g => [Math.floor(g.x), Math.floor(g.z)])
+      bridge(D[0][0], D[0][1], D[1][0], D[1][1], wool[0]); bridge(D[1][0], D[1][1], D[3][0], D[3][1], wool[1]); bridge(D[3][0], D[3][1], D[2][0], D[2][1], wool[2]); bridge(D[2][0], D[2][1], D[0][0], D[0][1], wool[3])
+      // scattered wool round the middle (fights: blocks put to climb, to block, to cross)
+      for (let i = 0; i < 600; i++) { const a = i * 2.39996, r = 4 + (i % 37); put(Math.round(Math.cos(a) * r), Y + 1 + (i % 5), Math.round(Math.sin(a) * r), wool[i % 4]) }`)
+    log(`  (${await page.eval('window.__built')} blocks put on the map)`)
     await sleep(3000)
-    await measure('a city: 36 cars, 144 things')
+    await play(`G.control.teleport(0.5, BW.BW_Y + 45, 56.5); G.control.camera.rotation.set(-0.6, 0, 0, 'YXZ')`)
+    await measure('a late match from above (day)')
+    // 5. the same from an island at night (a forced night: the sky and the lights)
+    await play(`G.eventKnobs.force({ timeOfDay: 'night' }); const t = BW.TEAMS[1], s = BW.teamSpawn(t); G.control.teleport(s.x, s.y + 3, s.z); G.control.camera.rotation.set(-0.15, BW.teamYaw(t), 0, 'YXZ')`)
+    await sleep(6000)
+    await measure('a late match on an island (night)')
+    await play(`G.eventKnobs.force(null)`)
+    await sleep(3000)
+    // 6. a 20 x 20 patch of wool over the void by the middle, all of it changed every half second (each change
+    // remeshes the chunks under it, as the server's block changes would)
+    const f = await page.eval(`({ x: 10, z: 8, y: BW.BW_Y + 4 })`)
+    await play(`const W = BW.TEAMS.map(t => ID(t.dye + '_wool'))
+      G.control.teleport(${f.x} + 10.5, ${f.y} + 5, ${f.z} + 30.5); G.control.camera.rotation.set(-0.35, 0, 0, 'YXZ')
+      let k = 0
+      window.__flip = setInterval(() => { k++; for (let x = 0; x < 20; x++) for (let z = 0; z < 20; z++) G.terrain.setBlock(${f.x} + x, ${f.y}, ${f.z} + z, (x + z + k) % 5 === 0 ? 0 : W[(x + k) % 4]) }, 500)`)
+    await measure('400 wool blocks changed every 0.5 s')
+    await play(`clearInterval(window.__flip)`)
   } finally {
     await page.close()
   }
 }
 stopAll()
 
-console.log('\n== Performance test (Build Ground room; phone: LOW, CPU 4x slower) ==')
+console.log('\n== Performance test (the lobby, then a BedWars match; phone: LOW, CPU 4x slower) ==')
 for (const r of rows) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.device.padEnd(13)} ${r.name.padEnd(34)} ${String(r.fps).padStart(4)} fps (95 %: ${String(r.p95).padStart(3)})  ${String(r.calls).padStart(4)} calls  ${String(Math.round(r.tris / 1000)).padStart(4)}k tris  ${String(r.work).padStart(4)} ms work  long ${r.longest ? String(r.longest).padStart(3) + ' ms' : ' none '}   [${r.budget}]`)
 process.exit(rows.length && rows.every(r => r.ok) ? 0 : 1)

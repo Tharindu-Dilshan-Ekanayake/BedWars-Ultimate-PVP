@@ -13,8 +13,8 @@
  *   copper stage: 1664 + stage * 16 : block 0, cut 1, cut stairs 2-9, cut slab 10-12
  */
 import { B, RENDER_SHAPE } from './ids.ts'
-import { COLORS, COPPER_AGE_SECONDS, COPPER_STAGES, DYE_MIXES, DYE_SOURCES, STONE_FAMILIES, type StoneFamily } from './data/building.ts'
-import type { BlockData, ItemData, LootTable, RecipeData, WoodData } from './types.ts'
+import { COLORS, COPPER_AGE_SECONDS, COPPER_STAGES, STONE_FAMILIES, type StoneFamily } from './data/building.ts'
+import type { BlockData, ItemData, LootTable, WoodData } from './types.ts'
 
 export const STONE_BASE = 256
 export const WOOD_BASE = 768
@@ -50,15 +50,6 @@ const shapeSet = (base: BlockData, prefix: string, start: number, want: { stairs
   return out
 }
 const shapeLoot = (prefix: string): LootTable => ({ id: `drop/2_${prefix}_slab`, entries: [{ item: `${prefix}_slab`, min: 2, max: 2 }] })
-/** crafting and stonecutting recipes of a shape set made from `material` */
-const shapeRecipes = (material: string, prefix: string, want: { stairs: boolean; slab: boolean; wall: boolean }, cutter: boolean): RecipeData[] => [
-  ...(want.stairs ? [{ id: `${prefix}_stairs`, type: 'shaped' as const, pattern: ['M  ', 'MM ', 'MMM'], key: { M: material }, result: { item: `${prefix}_stairs`, count: 4 } }] : []),
-  ...(want.slab ? [{ id: `${prefix}_slab`, type: 'shaped' as const, pattern: ['MMM'], key: { M: material }, result: { item: `${prefix}_slab`, count: 6 } }] : []),
-  ...(want.wall ? [{ id: `${prefix}_wall`, type: 'shaped' as const, pattern: ['MMM', 'MMM'], key: { M: material }, result: { item: `${prefix}_wall`, count: 6 } }] : []),
-  ...(cutter && want.stairs ? [{ id: `${prefix}_stairs_from_cutting`, type: 'stonecutting' as const, input: material, result: { item: `${prefix}_stairs` } }] : []),
-  ...(cutter && want.slab ? [{ id: `${prefix}_slab_from_cutting`, type: 'stonecutting' as const, input: material, result: { item: `${prefix}_slab`, count: 2 } }] : []),
-  ...(cutter && want.wall ? [{ id: `${prefix}_wall_from_cutting`, type: 'stonecutting' as const, input: material, result: { item: `${prefix}_wall` } }] : [])
-]
 
 // ------------------------------------------------------------ stone families
 
@@ -70,7 +61,6 @@ export const stoneFamilyBlocks = (byName: Map<string, BlockData>): BlockData[] =
     return shapeSet(base, f.prefix, stoneFamilyId(f, 0), f)
   })
 export const stoneFamilyLoot = (): LootTable[] => STONE_FAMILIES.filter(f => f.slab).map(f => shapeLoot(f.prefix))
-export const stoneFamilyRecipes = (): RecipeData[] => STONE_FAMILIES.flatMap(f => shapeRecipes(f.base, f.prefix, f, true))
 
 // ------------------------------------------------------------ wood shapes
 
@@ -112,16 +102,6 @@ export const woodShapeBlocks = (w: WoodData, slot: number, planks: BlockData): B
   return out
 }
 export const woodShapeLoot = (w: WoodData): LootTable[] => [shapeLoot(w.id), { id: `drop/${w.id}_door`, entries: [{ item: `${w.id}_door` }] }]
-export const woodShapeRecipes = (w: WoodData): RecipeData[] => {
-  const P = `${w.id}_planks`
-  return [
-    ...shapeRecipes(P, w.id, { stairs: true, slab: true, wall: false }, false),
-    { id: `${w.id}_fence`, type: 'shaped', pattern: ['PSP', 'PSP'], key: { P, S: 'stick' }, result: { item: `${w.id}_fence`, count: 3 } },
-    { id: `${w.id}_fence_gate`, type: 'shaped', pattern: ['SPS', 'SPS'], key: { P, S: 'stick' }, result: { item: `${w.id}_fence_gate` } },
-    { id: `${w.id}_door`, type: 'shaped', pattern: ['PP', 'PP', 'PP'], key: { P }, result: { item: `${w.id}_door`, count: 3 } },
-    { id: `${w.id}_trapdoor`, type: 'shaped', pattern: ['PPP', 'PPP'], key: { P }, result: { item: `${w.id}_trapdoor`, count: 2 } }
-  ]
-}
 /** wooden shapes burn like planks (a slab half as long) */
 export const woodShapeFuel = (w: WoodData): Record<string, number> => ({
   [`${w.id}_stairs`]: 15,
@@ -171,26 +151,6 @@ export const colorBlocks = (): BlockData[] =>
     return out
   })
 export const dyeItems = (): ItemData[] => COLORS.map(c => ({ id: `${c}_dye`, name: `${c.split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')} Dye`, category: 'misc' as const }))
-export const colorRecipes = (): RecipeData[] => [
-  ...DYE_SOURCES.map(([src, c, n]): RecipeData => ({ id: `${c}_dye_from_${src}`, type: 'shapeless', ingredients: [src], result: { item: `${c}_dye`, count: n } })),
-  ...DYE_MIXES.map(([a, b, c]): RecipeData => ({ id: `${c}_dye_from_mixing`, type: 'shapeless', ingredients: [`${a}_dye`, `${b}_dye`], result: { item: `${c}_dye`, count: 2 } })),
-  { id: 'green_dye_from_cactus', type: 'smelting', input: 'cactus', result: { item: 'green_dye' } },
-  { id: 'glass_pane', type: 'shaped', pattern: ['GGG', 'GGG'], key: { G: 'glass' }, result: { item: 'glass_pane', count: 16 } },
-  { id: 'terracotta', type: 'smelting', input: 'clay', result: { item: 'terracotta' } },
-  ...COLORS.flatMap((c, i): RecipeData[] => [
-    ...(i > 0 ? [{ id: `${c}_wool`, type: 'shapeless' as const, ingredients: ['white_wool', `${c}_dye`], result: { item: `${c}_wool` } }] : []),
-    { id: `${c}_carpet`, type: 'shaped', pattern: ['WW'], key: { W: `${c}_wool` }, result: { item: `${c}_carpet`, count: 3 } },
-    { id: `${c}_stained_glass`, type: 'shaped', pattern: ['GGG', 'GDG', 'GGG'], key: { G: 'glass', D: `${c}_dye` }, result: { item: `${c}_stained_glass`, count: 8 } },
-    { id: `${c}_stained_glass_pane`, type: 'shaped', pattern: ['GGG', 'GGG'], key: { G: `${c}_stained_glass` }, result: { item: `${c}_stained_glass_pane`, count: 16 } },
-    { id: `${c}_terracotta`, type: 'shaped', pattern: ['TTT', 'TDT', 'TTT'], key: { T: 'terracotta', D: `${c}_dye` }, result: { item: `${c}_terracotta`, count: 8 } },
-    { id: `${c}_glazed_terracotta`, type: 'smelting', input: `${c}_terracotta`, result: { item: `${c}_glazed_terracotta` } },
-    { id: `${c}_concrete_powder`, type: 'shapeless', ingredients: [`${c}_dye`, 'sand', 'sand', 'sand', 'sand', 'gravel', 'gravel', 'gravel', 'gravel'], result: { item: `${c}_concrete_powder`, count: 8 } },
-    { id: `${c}_glow_lamp`, type: 'shapeless', ingredients: [`${c}_stained_glass`, 'glimmer_dust'], result: { item: `${c}_glow_lamp` } },
-    { id: `${c}_tiles`, type: 'shaped', pattern: ['CC', 'CC'], key: { C: `${c}_concrete` }, result: { item: `${c}_tiles`, count: 4 } },
-    { id: `${c}_quilted_wool`, type: 'shaped', pattern: ['WW', 'WW'], key: { W: `${c}_wool` }, result: { item: `${c}_quilted_wool`, count: 4 } },
-    { id: `${c}_candle`, type: 'shapeless', ingredients: ['string', `${c}_dye`, 'bone_meal'], result: { item: `${c}_candle`, count: 2 } }
-  ])
-]
 
 // ------------------------------------------------------------ copper
 
@@ -218,9 +178,3 @@ export const copperBlocks = (): BlockData[] =>
 /** the first stage's block ages too (it is defined with the storage blocks) */
 export const copperBlockAgeing = ageing(0, 0)
 export const copperLoot = (): LootTable[] => [0, 1, 2, 3].map(s => shapeLoot(copperName(s, 'cut')))
-export const copperRecipes = (): RecipeData[] =>
-  [0, 1, 2, 3].flatMap((s): RecipeData[] => [
-    { id: copperName(s, 'cut'), type: 'shaped', pattern: ['CC', 'CC'], key: { C: copperName(s, 'block') }, result: { item: copperName(s, 'cut'), count: 4 } },
-    { id: `${copperName(s, 'cut')}_from_cutting`, type: 'stonecutting', input: copperName(s, 'block'), result: { item: copperName(s, 'cut'), count: 4 } },
-    ...shapeRecipes(copperName(s, 'cut'), copperName(s, 'cut'), { stairs: true, slab: true, wall: false }, true)
-  ])

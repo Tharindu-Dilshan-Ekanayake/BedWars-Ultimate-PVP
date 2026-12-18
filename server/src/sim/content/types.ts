@@ -12,13 +12,12 @@ export type ArmorSlot = 'head' | 'chest' | 'legs' | 'feet'
 export const ARMOR_SLOTS: ArmorSlot[] = ['head', 'chest', 'legs', 'feet']
 export type SoundGroup = 'grass' | 'dirt' | 'stone' | 'wood' | 'sand' | 'leaf' | 'glass'
 
-/** Recipe Book tabs: every item belongs to one */
+/** item categories: every item belongs to one */
 export type Category = 'building' | 'tools' | 'combat' | 'food' | 'redstone' | 'misc'
 export const CATEGORIES: Category[] = ['building', 'tools', 'combat', 'food', 'redstone', 'misc']
 
 /** an ingredient: an item id, or "#tag" for any item of a tag (e.g. "#planks") */
 export type Ingredient = string
-export type Result = { item: string; count?: number }
 
 export type BlockData = {
   /** numeric id, stored in chunks and saves: never changes (content/ids.ts) */
@@ -57,7 +56,7 @@ export type BlockData = {
   item?: boolean
   /** RENDER_LOW: height in 1/16 block (also the collision height) */
   height?: number
-  /** as an item: Recipe Book tab (default building) and name (default from the id) */
+  /** as an item: category (default building) and name (default from the id) */
   category?: Category
   label?: string
   /** what it must stand on (else it cannot be placed and pops off when that goes) */
@@ -262,7 +261,7 @@ export type WoodData = {
   leavesTint: number
   /** extra leaf drops besides the sapling (e.g. apples) */
   leafExtras?: LootEntry[]
-  /** tree shape (sim/trees.ts) and trunk height range */
+  /** tree shape and trunk height range */
   tree: TreeShape
   height: [number, number]
 }
@@ -293,14 +292,6 @@ export type CropData = { id: string; base: number; stages: number; ripeLoot: str
 /** a flower: its block id (texture = its id) and the biomes it grows wild in */
 export type FlowerData = { id: string; block: number; biomes: string[] }
 
-export type RecipeData =
-  | { id: string; type: 'shaped'; pattern: string[]; key: Record<string, Ingredient>; result: Result; category?: Category }
-  | { id: string; type: 'shapeless'; ingredients: Ingredient[]; result: Result; category?: Category }
-  | { id: string; type: 'smelting'; input: Ingredient; result: Result; seconds?: number; category?: Category; xp?: number }
-  | { id: string; type: 'stonecutting'; input: Ingredient; result: Result; category?: Category }
-  /** the alembic: a bottle of `input` with `reagent` added becomes `result` */
-  | { id: string; type: 'brewing'; input: Ingredient; reagent: Ingredient; result: Result; category?: Category }
-
 /**
  * one roll: `chance` (default always), then min..max items (default 1). Entries sharing a `pool`
  * are either / or: the first that passes its chance wins (gravel: flint 10 %, else gravel).
@@ -315,95 +306,6 @@ export type LootEntry = {
   enchant?: number
 }
 export type LootTable = { id: string; entries: LootEntry[] }
-
-export type MobData = {
-  /** numeric type in the network state (MobType) */
-  type: number
-  /** experience for killing it (default: monsters 5, animals 2; babies none) */
-  xp?: number
-  name: string
-  hostile: boolean
-  health: number
-  /** blocks per second */
-  speed: number
-  width: number
-  height: number
-  /** melee damage (half hearts) */
-  attack: number
-  /** undead (zombies, skeletons, mummies): burn in daylight unless `burns` says otherwise */
-  undead: boolean
-  loot: string
-  /**
-   * how it behaves: melee (walks up and hits), archer (keeps its distance and shoots), boomer (swells
-   * and bursts), spider (pounces; leaves players alone in daylight unless hit), gloop (hops at its
-   * target; splits when it dies), passive (wanders, flees when hit, follows its food), wolf (neutral:
-   * the pack bites back; tameable)
-   */
-  ai: MobAI
-  /** burns in daylight (default: undead) */
-  burns?: boolean
-  /** content phase 9: never hurt by fire or lava (and its own fire) */
-  fireproof?: boolean
-  /** only fights back (leaves players alone until hit) */
-  neutral?: boolean
-  /** its hits also give this effect */
-  inflicts?: ItemEffect
-  /** flyer: hovers this high over the ground and shoots fireballs (damage, seconds between volleys, shots per volley, big = a blast) */
-  flight?: { hover: number; damage: number; every: number; volley: number; big?: boolean; range: number; fx?: string }
-  /** content phase 10: one of a raid (patrols, waves on a village; they leave townsfolk-less worlds alone) */
-  raider?: boolean
-  /** spawns on its own: in the dark (monsters) or by day on its ground (animals), in these biomes */
-  spawn?: MobSpawn
-  /** feeding it one of these makes it ready to breed (and makes a baby grow up faster) */
-  breed?: string[]
-  /** a right-click with `item` tames it with this chance */
-  tame?: { item: string; chance: number }
-  /** dies into `count` mobs of `type` (a big gloop into small ones) */
-  splits?: { type: number; count: number }
-  /** lays this item every `seconds` or so (chickens' eggs) */
-  lays?: { item: string; seconds: number }
-  /** shears take this off it; it grows back after `regrow` seconds */
-  shear?: { item: string; min: number; max: number; regrow: number }
-}
-
-export type MobAI = 'melee' | 'archer' | 'boomer' | 'spider' | 'gloop' | 'passive' | 'wolf' | 'cat' | 'flyer' | 'townsfolk' | 'hexer' | 'hag' | 'cart' | 'wyrm'
-export type BiomeName =
-  | 'ocean'
-  | 'beach'
-  | 'plains'
-  | 'forest'
-  | 'desert'
-  | 'snowy'
-  | 'mountains'
-  | 'peaks'
-  // content phase 9: the Cinderlands
-  | 'cinder_wastes'
-  | 'charwood'
-  | 'ash_dunes'
-  // content phase 12: the Drift
-  | 'drift'
-  // generation version 2 (content phase 7)
-  | 'meadow'
-  | 'marsh'
-  | 'autumn_forest'
-  | 'redwood_grove'
-  | 'canyon'
-  | 'glacier'
-/**
- * dark: monsters (night on the surface, caves at any time, never near bright light); else animals by
- * day standing on `ground` (block names). biomes: only there (default everywhere); underground: caves
- * only. group: how many spawn together.
- */
-export type MobSpawn = {
-  dark: boolean
-  weight: number
-  biomes?: BiomeName[]
-  ground?: string[]
-  underground?: boolean
-  /** underground mobs that also come out on the surface in these biomes (gloops in marshes) */
-  surface?: BiomeName[]
-  group?: [number, number]
-}
 
 /** what an enchantment can go on (sim/enchant.ts groupsOf) */
 export type EnchantGroup = 'digger' | 'shears' | 'durable' | 'sword' | 'axe' | 'bow' | 'armor' | 'head' | 'chest' | 'legs' | 'feet'

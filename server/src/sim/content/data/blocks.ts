@@ -188,5 +188,7 @@ export const BLOCKS: BlockData[] = [
   ...SKY_BLOCKS,
   // the modern world (2026-12-16): roads, city things, a home's things, parks, cars (data/city.ts)
   ...CITY_BLOCKS,
-  ...PAINT_BLOCKS
+  ...PAINT_BLOCKS,
+  // BedWars TNT: breaks at a touch (picking a lit one up puts it out); only a match lights it (rooms/bedwars.ts)
+  { id: B.tnt, name: 'tnt', label: 'TNT', faces: column('tnt_side', 'tnt_top', 'tnt_bottom'), hardness: 0, sound: 'grass', category: 'misc' }
 ]

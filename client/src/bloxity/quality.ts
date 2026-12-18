@@ -11,7 +11,7 @@
  * Every visual feature asks this store before rendering.
  */
 import { isMobile } from '../utils'
-import { ROOM_SEATS } from '../../../server/src/sim/ground.ts'
+import { AVATAR_SEATS as ROOM_SEATS } from '../../../server/src/sim/modes.ts'
 
 export type Quality = 'LOW' | 'MEDIUM' | 'HIGH'
 
@@ -20,17 +20,12 @@ export type QualityPreset = {
   /** device pixel ratio cap */
   dpr: number
   /**
-   * terrain render distance in 16-block chunks: the default of the Options' distance for this preset
-   * (LOW 4, MEDIUM 6, HIGH 8; each one the player can change, up to `maxDistance`)
+   * terrain render distance in 16-block chunks (LOW 4, MEDIUM 6, HIGH 8; the short view 3). A BedWars
+   * map is seen whole except with the short view (ui/index.ts applyDistance)
    */
   renderDistance: number
-  /** LOW's short view (a slow phone, or a slow PC at its lowest resolution): 3 chunks whatever the Options say */
+  /** LOW's short view (a slow phone, or a slow PC at its lowest resolution): 3 chunks */
   short?: boolean
-  /**
-   * the longest render distance the Options may choose (its triangle budget; worst of 8 views on a
-   * hilly world): LOW 5 (phone, 91k of 100k), MEDIUM 8 (195k of 300k), HIGH 8 (far meshes from 6)
-   */
-  maxDistance: number
   /**
    * chunks this far away get far meshes (LOD): flat light, faces merged, no plants. LOW 3 / MEDIUM 4
    * let both see 5 chunks: a hilly view on LOW was 114k triangles at 5 chunks, 91k with far meshes.
@@ -71,9 +66,9 @@ export type QualityPreset = {
 }
 
 const PRESETS: Record<Quality, QualityPreset> = {
-  LOW: { name: 'LOW', dpr: 1, renderDistance: 4, maxDistance: 5, lodChunks: 3, meshMargin: 0.15, dressedAvatars: ROOM_SEATS - 1, plantDistance: 24, grass: false, flowers3d: false, avatarDistance: 16, regionRebuilds: 1 },
-  MEDIUM: { name: 'MEDIUM', dpr: 1.5, renderDistance: 6, maxDistance: 8, lodChunks: 4, meshMargin: 0.5, dressedAvatars: ROOM_SEATS - 1, plantDistance: 40, grass: false, flowers3d: true, avatarDistance: 28, regionRebuilds: 3 },
-  HIGH: { name: 'HIGH', dpr: 2, renderDistance: 8, maxDistance: 8, lodChunks: 6, meshMargin: 0.5, dressedAvatars: 10, plantDistance: 64, grass: true, flowers3d: true, avatarDistance: 40, regionRebuilds: 8 }
+  LOW: { name: 'LOW', dpr: 1, renderDistance: 4, lodChunks: 3, meshMargin: 0.15, dressedAvatars: ROOM_SEATS - 1, plantDistance: 24, grass: false, flowers3d: false, avatarDistance: 16, regionRebuilds: 1 },
+  MEDIUM: { name: 'MEDIUM', dpr: 1.5, renderDistance: 6, lodChunks: 4, meshMargin: 0.5, dressedAvatars: ROOM_SEATS - 1, plantDistance: 40, grass: false, flowers3d: true, avatarDistance: 28, regionRebuilds: 3 },
+  HIGH: { name: 'HIGH', dpr: 2, renderDistance: 8, lodChunks: 6, meshMargin: 0.5, dressedAvatars: 10, plantDistance: 64, grass: true, flowers3d: true, avatarDistance: 40, regionRebuilds: 8 }
 }
 
 /** what the graphics chip is like, from its name (a short-lived WebGL context; 'unknown' if hidden) */
@@ -292,9 +287,6 @@ class QualityStore {
 }
 
 export const quality = new QualityStore()
-
-/** a preset's numbers (the Options' render distance defaults and tops) */
-export const presetOf = (q: Quality): Readonly<QualityPreset> => PRESETS[q]
 
 /** Boxity graphics_quality ('Low'|'Medium'|'High'|'Ultra') -> preset */
 export const qualityFromSetting = (value: string): Quality => {

@@ -1,13 +1,14 @@
 /**
  * Content phase 11: circuits (spark dust, its wire, torches, levers, buttons, pressure plates, relays,
  * gauges, lamps), pistons, watchers, machines (launcher, dropper, funnel, crafter), rails and carts.
- * How they behave: sim/circuits.ts (power) and sim/mobs.ts (carts). Block id encodings: content/ids.ts.
+ * Block id encodings: content/ids.ts.
  *
- * Spark dust is made, not mined: copper and glimmer dust (so every world, old or new, has it).
+ * The game is BedWars only (2026-12-17): these blocks and items stay in the catalog (their ids and
+ * textures), but nothing in a match makes or uses them.
  */
 import { B, RENDER_SHAPE, RENDER_TORCH } from '../ids.ts'
 import { FACING_FACE, OPPOSITE_FACE } from '../templates.ts'
-import type { BlockData, ItemData, LootTable, MobData, RecipeData } from '../types.ts'
+import type { BlockData, ItemData, LootTable } from '../types.ts'
 
 /** 6-way facings (n e s w up down) -> the face index their front is on */
 export const FACE6 = [...FACING_FACE, 2, 3]
@@ -246,45 +247,6 @@ export const CIRCUIT_ITEMS: ItemData[] = [
 ]
 
 export const CIRCUIT_LOOT: LootTable[] = [
-  { id: 'drop/spark_dust', entries: [{ item: 'spark_dust' }] },
-  { id: 'mobs/cart', entries: [{ item: 'minecart' }] },
-  { id: 'mobs/chest_cart', entries: [{ item: 'minecart' }, { item: 'chest' }] },
-  { id: 'mobs/funnel_cart', entries: [{ item: 'minecart' }, { item: 'funnel' }] }
+  { id: 'drop/spark_dust', entries: [{ item: 'spark_dust' }] }
 ]
 
-/** carts: they run on rails (sim/mobs.ts `cart`); hit them to break them back into items */
-export const CIRCUIT_MOBS: MobData[] = [
-  { type: 27, xp: 0, name: 'Cart', hostile: false, health: 6, speed: 8, width: 0.98, height: 0.7, attack: 0, undead: false, loot: 'mobs/cart', ai: 'cart' },
-  { type: 28, xp: 0, name: 'Cart with Chest', hostile: false, health: 6, speed: 8, width: 0.98, height: 0.7, attack: 0, undead: false, loot: 'mobs/chest_cart', ai: 'cart' },
-  { type: 29, xp: 0, name: 'Cart with Funnel', hostile: false, health: 6, speed: 8, width: 0.98, height: 0.7, attack: 0, undead: false, loot: 'mobs/funnel_cart', ai: 'cart' }
-]
-
-const C = 'cobblestone'
-export const CIRCUIT_RECIPES: RecipeData[] = [
-  { id: 'spark_dust', type: 'shapeless', ingredients: ['copper_ingot', 'copper_ingot', 'glimmer_dust'], result: { item: 'spark_dust', count: 8 }, category: R },
-  { id: 'spark_block', type: 'shaped', pattern: ['DDD', 'DDD', 'DDD'], key: { D: 'spark_dust' }, result: { item: 'spark_block' }, category: R },
-  { id: 'spark_dust_from_block', type: 'shapeless', ingredients: ['spark_block'], result: { item: 'spark_dust', count: 9 }, category: R },
-  { id: 'spark_torch', type: 'shaped', pattern: ['D', 'S'], key: { D: 'spark_dust', S: 'stick' }, result: { item: 'spark_torch' }, category: R },
-  { id: 'lever', type: 'shaped', pattern: ['S', 'C'], key: { S: 'stick', C }, result: { item: 'lever' }, category: R },
-  { id: 'stone_button', type: 'shapeless', ingredients: ['stone'], result: { item: 'stone_button' }, category: R },
-  { id: 'wood_button', type: 'shapeless', ingredients: ['#planks'], result: { item: 'wood_button' }, category: R },
-  { id: 'stone_plate', type: 'shaped', pattern: ['SS'], key: { S: 'stone' }, result: { item: 'stone_plate' }, category: R },
-  { id: 'wood_plate', type: 'shaped', pattern: ['PP'], key: { P: '#planks' }, result: { item: 'wood_plate' }, category: R },
-  { id: 'relay', type: 'shaped', pattern: ['TDT', 'SSS'], key: { T: 'spark_torch', D: 'spark_dust', S: 'stone' }, result: { item: 'relay' }, category: R },
-  { id: 'gauge', type: 'shaped', pattern: [' T ', 'TQT', 'SSS'], key: { T: 'spark_torch', Q: 'sunquartz', S: 'stone' }, result: { item: 'gauge' }, category: R },
-  { id: 'spark_lamp', type: 'shaped', pattern: [' D ', 'DGD', ' D '], key: { D: 'spark_dust', G: 'glimmer_lamp' }, result: { item: 'spark_lamp' }, category: R },
-  { id: 'piston', type: 'shaped', pattern: ['PPP', 'CIC', 'CDC'], key: { P: '#planks', C, I: 'iron_ingot', D: 'spark_dust' }, result: { item: 'piston' }, category: R },
-  { id: 'sticky_piston', type: 'shapeless', ingredients: ['piston', 'gel'], result: { item: 'sticky_piston' }, category: R },
-  { id: 'watcher', type: 'shaped', pattern: ['CCC', 'DDQ', 'CCC'], key: { C, D: 'spark_dust', Q: 'sunquartz' }, result: { item: 'watcher' }, category: R },
-  { id: 'launcher', type: 'shaped', pattern: ['CCC', 'CBC', 'CDC'], key: { C, B: 'bow', D: 'spark_dust' }, result: { item: 'launcher' }, category: R },
-  { id: 'dropper', type: 'shaped', pattern: ['CCC', 'C C', 'CDC'], key: { C, D: 'spark_dust' }, result: { item: 'dropper' }, category: R },
-  { id: 'funnel', type: 'shaped', pattern: ['I I', 'IHI', ' I '], key: { I: 'iron_ingot', H: 'chest' }, result: { item: 'funnel' }, category: R },
-  { id: 'crafter', type: 'shaped', pattern: ['III', 'ITI', 'CDC'], key: { I: 'iron_ingot', T: 'crafting_table', C, D: 'spark_dust' }, result: { item: 'crafter' }, category: R },
-  { id: 'rail', type: 'shaped', pattern: ['I I', 'ISI', 'I I'], key: { I: 'iron_ingot', S: 'stick' }, result: { item: 'rail', count: 16 }, category: R },
-  { id: 'powered_rail', type: 'shaped', pattern: ['G G', 'GSG', 'GDG'], key: { G: 'gold_ingot', S: 'stick', D: 'spark_dust' }, result: { item: 'powered_rail', count: 6 }, category: R },
-  { id: 'detector_rail', type: 'shaped', pattern: ['I I', 'IPI', 'IDI'], key: { I: 'iron_ingot', P: 'stone_plate', D: 'spark_dust' }, result: { item: 'detector_rail', count: 6 }, category: R },
-  { id: 'activator_rail', type: 'shaped', pattern: ['ISI', 'ITI', 'ISI'], key: { I: 'iron_ingot', S: 'stick', T: 'spark_torch' }, result: { item: 'activator_rail', count: 6 }, category: R },
-  { id: 'minecart', type: 'shaped', pattern: ['I I', 'III'], key: { I: 'iron_ingot' }, result: { item: 'minecart' }, category: R },
-  { id: 'chest_minecart', type: 'shapeless', ingredients: ['chest', 'minecart'], result: { item: 'chest_minecart' }, category: R },
-  { id: 'funnel_minecart', type: 'shapeless', ingredients: ['funnel', 'minecart'], result: { item: 'funnel_minecart' }, category: R }
-]
