@@ -16,6 +16,7 @@
  * come from the host, so the first chunk and this one share no module and no third chunk is split off.)
  */
 import './style.css'
+import { LOAD_LOGO } from '../loadScene'
 import type { BwMessage, BwPlayerView, BwState, ShopTab } from '../../../../server/src/sim/bedwars.ts'
 
 /** the match's data the screens show (sim/bedwars.ts, handed over by the host) */
@@ -104,6 +105,10 @@ export default class BedWarsHud {
     this.root.className = 'bw-root hidden'
     // the scoreboard (a tap on it: the players' list)
     this.board.className = 'bw-board'
+    // the title: the game's name in blocks, the match type under it between the teams' colours
+    this.boardTitle.innerHTML = LOAD_LOGO
+    this.boardModeLine.append(el('i', 't1'), el('i', 't2'), this.boardMode, el('i', 't3'), el('i', 't4'))
+    this.boardTitle.append(this.boardModeLine)
     this.board.append(this.boardTitle, this.boardPhase, this.boardGens, this.boardTeams, this.boardMine, this.boardHint)
     this.boardPhase.className = 'bw-board-phase'
     this.boardGens.className = 'bw-board-gens'
@@ -178,8 +183,13 @@ export default class BedWarsHud {
   private r: BwRules
   private root = el('div')
   private board = el('div')
-  /** 'BED WARS · Doubles': the match type comes with the state */
-  private boardTitle = el('div', 'bw-board-title', 'BED WARS')
+  /**
+   * The board's title: the game's name in blocks (index.html #bw-logo, as on the loading screens: Pixelify
+   * Sans's B reads as a G), under it the match type, which comes with the state (hidden until it does)
+   */
+  private boardTitle = el('div', 'bw-board-title')
+  private boardModeLine = el('div', 'ls-tag bw-board-mode hidden')
+  private boardMode = el('span')
   private boardPhase = el('div')
   private boardGens = el('div')
   private boardTeams = el('div')
@@ -351,7 +361,7 @@ export default class BedWarsHud {
   private tick() {
     const s = this.state
     if (!s) return
-    if (s.phase === 'starting' || s.phase === 'playing' || s.phase === 'ended') this.paintPhase()
+    if (s.phase !== 'waiting' || s.left >= 0) this.paintPhase()
     if (s.phase === 'playing') {
       this.paintGens()
       this.paintLabels()
@@ -366,11 +376,15 @@ export default class BedWarsHud {
 
   private paintPhase() {
     const s = this.state
-    const title = s?.mode ? `BED WARS · ${s.mode}` : 'BED WARS'
-    if (this.boardTitle.textContent !== title) this.boardTitle.textContent = title
+    const mode = s?.mode ?? ''
+    if (this.boardMode.textContent !== mode) {
+      this.boardMode.textContent = mode
+      this.boardModeLine.classList.toggle('hidden', !mode)
+    }
     let text = ''
     if (!s) text = 'Connecting...'
-    else if (s.phase === 'waiting') text = `Waiting for players ${s.n}/${s.max}`
+    // (with bots on the match starts on time all the same: the bots fill the empty seats)
+    else if (s.phase === 'waiting') text = s.left >= 0 ? `Starting in ${Math.max(0, Math.ceil(s.left - this.secondsGone()))}s (${s.n}/${s.max})` : `Waiting for players ${s.n}/${s.max}`
     else if (s.phase === 'starting') {
       text = `Starting in ${Math.max(0, Math.ceil(s.left - this.secondsGone()))}s (${s.n}/${s.max})`
     } else if (s.phase === 'playing') text = s.next ? `${s.next} in ${clock(Math.max(0, s.nextIn - this.secondsGone()))}` : 'Fight!'
@@ -463,7 +477,11 @@ export default class BedWarsHud {
     let hint = ''
     if (!s || s.phase === 'waiting') {
       const r = this.record
-      hint = r.games ? `Your record: ${r.wins} wins · ${r.kills} kills · ${r.finals} finals · ${r.games} games` : `A match needs ${s?.need ?? 2} players`
+      hint = r.games
+        ? `Your record: ${r.wins} wins · ${r.kills} kills · ${r.finals} finals · ${r.games} games`
+        : s && s.left >= 0
+          ? 'Bots fill the empty seats if no more players come'
+          : `A match needs ${s?.need ?? 2} players`
     } else if (s.phase === 'starting') hint = 'Get ready! Teams are picked at the start'
     else if (s.out) hint = 'You are out: watching'
     else if (s.phase === 'playing') hint = 'Protect your bed, break the others! (Tab: players)'

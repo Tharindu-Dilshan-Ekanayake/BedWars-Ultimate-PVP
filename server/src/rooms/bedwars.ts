@@ -6,6 +6,9 @@
  * watches. The last team with anyone left wins; after END_SECONDS everyone is sent back to the lobby
  * (sim/lobby.ts) and the map is made new for whoever stayed. The match type (sim/modes.ts) sets the
  * seats and the team size: the players are shared out into as many teams (2 to 4) as fill up.
+ * A match that is not full BOT_WAIT_SECONDS after its first player came in starts all the same, with bots
+ * in the empty seats (rooms/bots.ts: the room adds them); a player who comes in before the start takes a
+ * bot's seat.
  *
  * The room (WorldRoom) owns the players, their inventories and the world; it calls in here on joins,
  * leaves, deaths, block changes, purchases and every tick, and the match tells each player what they
@@ -32,6 +35,7 @@ import {
   BLAST_BREAK,
   BLAST_DAMAGE,
   BLAST_HURT,
+  BOT_WAIT_SECONDS,
   BRIDGE_LENGTH,
   BRIDGE_SPEED,
   BW_EVENTS,
@@ -127,6 +131,10 @@ export type BwHost = {
   blast(id: string, amount: number, x: number, z: number, knock: number, by: string | null): void
   /** a message to everyone in the room (what flies: 'fireball', 'splash') */
   broadcast(type: string, msg: unknown): void
+  /** bots (rooms/bots.ts): n more come into the match (each through join), all of them leave, is `id` one */
+  addBots(n: number): void
+  removeBots(): void
+  isBot(id: string): boolean
 }
 
 type Member = {
@@ -148,6 +156,10 @@ type Member = {
 type Away = { m: Member; until: number }
 /** how long a dropped player's place in the match is kept (ms) */
 const REJOIN_MS = 90_000
+/** bots fill the empty seats (BW_BOTS=0: never, a match waits for BW_MIN_PLAYERS players as before; the old tests) */
+const BOTS_ON = process.env.BW_BOTS !== '0'
+/** the match starts this long (s) after its first player came in, bots in the empty seats (BW_BOT_WAIT: tests) */
+const BOT_WAIT = Math.max(START_FULL_SECONDS + 1, Number(process.env.BW_BOT_WAIT) || BOT_WAIT_SECONDS)
 /** tests only: every generator this many times faster (BW_GEN_RATE; 1 in play) */
 const GEN_RATE = Math.max(1, Math.min(50, Number(process.env.BW_GEN_RATE) || 1))
 
@@ -187,6 +199,8 @@ export class BedWarsMatch implements RoomGame {
   phase: BwPhase = 'waiting'
   /** when the countdown or the end screen is over (ms) */
   private phaseEnds = 0
+  /** waiting: when the bots fill the empty seats (ms; the countdown then runs START_FULL_SECONDS); 0: nobody in yet */
+  private fillAt = 0
   private startedAt = 0
   private members = new Map<string, Member>()
   /** per team (index id - 1): playing this match, its bed standing, already out */
@@ -254,12 +268,14 @@ export class BedWarsMatch implements RoomGame {
     const now = Date.now()
     const timed = this.phase === 'starting' || this.phase === 'ended'
     const next = this.phase === 'playing' ? BW_EVENTS[this.eventsDone] : undefined
+    // waiting with bots on: to the start (the bots come in START_FULL_SECONDS before it)
+    const ends = timed ? this.phaseEnds : this.phase === 'waiting' && this.fillAt ? this.fillAt + START_FULL_SECONDS * 1000 : 0
     return {
       k: 'state',
       phase: this.phase,
-      left: timed ? Math.max(0, Math.ceil((this.phaseEnds - now) / 1000)) : -1,
+      left: ends ? Math.max(0, Math.ceil((ends - now) / 1000)) : -1,
       n: this.members.size,
-      need: BW_MIN_PLAYERS,
+      need: BOTS_ON ? 1 : BW_MIN_PLAYERS,
       max: this.mode.seats,
       mode: this.mode.name,
       teams: TEAMS.filter(t => this.used[t.id - 1]).map(t => ({ id: t.id, bed: this.beds[t.id - 1], alive: this.alive(t.id), size: this.size(t.id) })),
@@ -327,7 +343,7 @@ export class BedWarsMatch implements RoomGame {
     if (this.phase === 'playing' || this.phase === 'ended') {
       m.out = true
       this.host.setGhost(id, true)
-    } else this.feed(`${this.host.name(id)} joined (${this.members.size}/${this.mode.seats})`, undefined, id)
+    } else if (!this.host.isBot(id)) this.feed(`${this.host.name(id)} joined (${this.members.size}/${this.mode.seats})`, undefined, id)
     this.host.setSpawn(id, this.spawnFor(id))
     this.checkStart()
     // (the player is told with their hello: their browser is not listening yet)
@@ -410,8 +426,21 @@ export class BedWarsMatch implements RoomGame {
       } else this.feed(`${name} left the game`, teamDef(m.team)?.css)
       this.checkTeams()
     }
+    // the last player left before the start: the bots go too, the match waits for the next player
+    if (BOTS_ON && !this.host.isBot(id) && (this.phase === 'waiting' || this.phase === 'starting') && this.people() === 0) {
+      this.host.removeBots()
+      this.fillAt = 0
+      this.phase = 'waiting'
+    }
     this.checkStart()
     this.sendStateAll()
+  }
+
+  /** players in the match who are not bots */
+  private people() {
+    let n = 0
+    for (const id of this.members.keys()) if (!this.host.isBot(id)) n++
+    return n
   }
 
   /** is player `id` on a team with `other`? (their blows and arrows do nothing to each other) */
@@ -441,12 +470,54 @@ export class BedWarsMatch implements RoomGame {
     return !!this.playing(id) && bwMayPlace(x, y, z)
   }
 
+  // ------------------------------------------------------------ what the bots see (rooms/bots.ts)
+
+  /** player `id`'s team (0: none) */
+  teamOf(id: string) {
+    return this.members.get(id)?.team ?? 0
+  }
+  /** is player `id` playing now (in the match, alive, not watching)? */
+  inPlay(id: string) {
+    return !!this.playing(id)
+  }
+  /** does team `team`'s bed stand? */
+  bedUp(team: number) {
+    return this.phase === 'playing' && !!this.beds[team - 1]
+  }
+  /** what player `id` bought (sword, armour, tools) */
+  gearOf(id: string) {
+    return this.members.get(id)?.gear ?? null
+  }
+  /** the players in play on other teams than `team` (into `out`, which is returned) */
+  foes(team: number, out: string[]) {
+    out.length = 0
+    for (const [id, m] of this.members) if (m.team > 0 && m.team !== team && !m.out && !m.dead) out.push(id)
+    return out
+  }
+  /** everyone on team `team`, in the order they came in (into `out`, which is returned) */
+  mates(team: number, out: string[]) {
+    out.length = 0
+    for (const [id, m] of this.members) if (m.team === team) out.push(id)
+    return out
+  }
+
   // ------------------------------------------------------------ the match
 
-  /** enough players: the countdown starts (shorter once the room is full); too few again: it stops */
+  /**
+   * Enough players: the countdown starts (shorter once the room is full); too few again: it stops. With
+   * bots on, only a full room (players and bots) counts down; the bots come in on time (fillSeats).
+   */
   private checkStart() {
     const n = this.members.size
     const now = Date.now()
+    if (BOTS_ON) {
+      if (this.phase === 'waiting' && n >= this.mode.seats) {
+        this.phase = 'starting'
+        this.phaseEnds = now + START_FULL_SECONDS * 1000
+        this.lastSecond = -1
+      }
+      return
+    }
     if (this.phase === 'waiting' && n >= BW_MIN_PLAYERS) {
       this.phase = 'starting'
       this.phaseEnds = now + START_SECONDS * 1000
@@ -464,7 +535,9 @@ export class BedWarsMatch implements RoomGame {
    * type's team size (2 at least, 4 at most), shared out in turn: 5 in Doubles play 2, 2 and 1.
    */
   private start() {
-    const ids = shuffle([...this.members.keys()])
+    // (the players first, then the bots: the players go to different teams, the bots fill them up)
+    const all = shuffle([...this.members.keys()])
+    const ids = [...all.filter(id => !this.host.isBot(id)), ...all.filter(id => this.host.isBot(id))]
     const teams = Math.min(ids.length, TEAMS.length, Math.max(2, Math.ceil(ids.length / this.mode.team)))
     ids.forEach((id, i) => {
       const m = this.members.get(id)!
@@ -732,6 +805,9 @@ export class BedWarsMatch implements RoomGame {
 
   /** the map made new, everyone back in the waiting room: the next match */
   private reset() {
+    // the bots go (the next match fills its own empty seats)
+    this.host.removeBots()
+    this.fillAt = 0
     this.host.world.clearEdits()
     this.host.session.sim.items.clear()
     // the team chests empty, the upgrades gone, nothing in the air
@@ -1123,6 +1199,7 @@ export class BedWarsMatch implements RoomGame {
 
   tick(dt: number) {
     const now = Date.now()
+    if (BOTS_ON && (this.phase === 'waiting' || this.phase === 'starting')) this.fillSeats(now)
     if (this.phase === 'starting') {
       const left = Math.ceil((this.phaseEnds - now) / 1000)
       if (left !== this.lastSecond && left <= 5 && left > 0) {
@@ -1151,7 +1228,37 @@ export class BedWarsMatch implements RoomGame {
       this.sendAll({ k: 'lobby' })
       this.reset()
     }
-    if ((this.stateTimer += dt) >= STATE_EVERY && this.phase !== 'waiting') this.sendStateAll()
+    if ((this.stateTimer += dt) >= STATE_EVERY && (this.phase !== 'waiting' || this.fillAt)) this.sendStateAll()
+  }
+
+  /**
+   * Bots in the empty seats: BOT_WAIT seconds after the first player came in, less the full room's
+   * countdown (the match starts on time). Nobody but bots left: they go, and the match waits again.
+   */
+  private fillSeats(now: number) {
+    const people = this.people()
+    if (people === 0) {
+      if (this.members.size) this.host.removeBots()
+      this.fillAt = 0
+      if (this.phase === 'starting') this.phase = 'waiting'
+      return
+    }
+    if (!this.fillAt) {
+      this.fillAt = now + (BOT_WAIT - START_FULL_SECONDS) * 1000
+      this.sendStateAll()
+    }
+    const empty = this.mode.seats - this.members.size
+    if (empty <= 0) return
+    if (now >= this.fillAt) {
+      // (each comes in through join: the room full, the countdown starts)
+      this.host.addBots(empty)
+      this.feed(empty === 1 ? 'A bot joined to fill the empty seat' : `${empty} bots joined to fill the empty seats`)
+      this.sendStateAll()
+    } else if (this.phase === 'starting') {
+      // (a player left before the bots' time: the match waits for them again)
+      this.phase = 'waiting'
+      this.sendStateAll()
+    }
   }
 
   /** the dead whose wait is over: back on their island, or (out) watching from over the middle */

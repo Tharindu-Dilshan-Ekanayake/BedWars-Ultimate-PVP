@@ -1470,112 +1470,16 @@ body:has(> .chat.hidden) #tc-chat {
   overscroll-behavior: contain;
 }
 
-/* ---- the world-entering screen (ui/enterScreen.ts): the boot screen's sunset sky and its fort (.fort: index.html) */
-.enter-screen {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  color: #f2f2f2;
-  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
-  user-select: none;
-  -webkit-user-select: none;
-  overflow: hidden;
-  background: linear-gradient(#1d3266 0%, #3f5ba0 34%, #b8708a 66%, #f0a465 86%, #ffd08a 100%);
-  transition: opacity 0.35s ease;
-  --p: 4%;
-}
-/* the connect screen: the fort stands built */
-.connect-screen { --p: 100%; }
-.connect-screen .fort .drop { display: none; }
+/* ---- the world-entering screen (ui/enterScreen.ts) and the connect screen (ui/index.ts): the boot screen's
+   look (index.html .ls, ui/loadScene.ts) */
+.enter-screen { z-index: 70; transition: opacity 0.35s ease; }
 .enter-screen.gone { opacity: 0; pointer-events: none; }
-.enter-screen .es-stars {
-  position: absolute;
-  inset: 0 0 45% 0;
-  background-image:
-    radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent), radial-gradient(1px 1px at 72% 12%, #fff 50%, transparent),
-    radial-gradient(2px 2px at 34% 30%, #fff8 50%, transparent), radial-gradient(1px 1px at 86% 34%, #fff 50%, transparent),
-    radial-gradient(1px 1px at 52% 8%, #fffc 50%, transparent), radial-gradient(2px 2px at 22% 44%, #fff6 50%, transparent),
-    radial-gradient(1px 1px at 64% 40%, #fff 50%, transparent), radial-gradient(1px 1px at 92% 20%, #fffa 50%, transparent),
-    radial-gradient(1px 1px at 6% 36%, #fffb 50%, transparent), radial-gradient(2px 2px at 44% 16%, #fff7 50%, transparent);
-  animation: es-twinkle 4s ease-in-out infinite alternate;
-}
-.enter-screen .es-hills {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 22vh;
-  background: linear-gradient(#0000, #0000 30%, #1b2a1e 30%), repeating-linear-gradient(90deg, #22361f 0 48px, #1d301b 48px 96px);
-  clip-path: polygon(0 60%, 8% 60%, 8% 45%, 18% 45%, 18% 55%, 30% 55%, 30% 35%, 40% 35%, 40% 50%, 55% 50%, 55% 40%, 66% 40%, 66% 58%, 78% 58%, 78% 42%, 90% 42%, 90% 52%, 100% 52%, 100% 100%, 0 100%);
-  opacity: 0.9;
-}
-.enter-screen .es-title {
-  z-index: 1;
-  max-width: 88vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: clamp(24px, 5vw, 42px);
-  letter-spacing: 2px;
-  color: #ffe08a;
-  text-shadow: 3px 3px 0 #8a4f16, 5px 5px 0 #3d230b, 0 0 22px #ffb85a55;
-}
-.enter-screen .es-bar {
-  z-index: 1;
-  width: min(400px, 80vw);
-  height: 14px;
-  background: #2a1a0e;
-  border: 2px solid #000;
-  box-shadow: 0 0 0 2px #8a5a36;
-  position: relative;
-  overflow: hidden;
-}
-.enter-screen .es-bar > div { height: 100%; width: 0; background: linear-gradient(#ffe08a, #f2b544 60%, #c98a22); transition: width 0.25s ease; }
-.enter-screen .es-bar::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, #0000, #fff3, #0000);
-  animation: es-shine 1.4s linear infinite;
-}
-.enter-screen .es-info {
-  z-index: 1;
-  width: min(404px, 81vw);
-  margin-top: -8px;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 15px;
-  color: #fff3dc;
-  text-shadow: 1px 1px 0 #000;
-}
-.enter-screen .es-tip {
-  position: absolute;
-  bottom: calc(4vh + env(safe-area-inset-bottom, 0px));
-  z-index: 1;
-  padding: 0 16px;
-  text-align: center;
-  font-size: 13px;
-  color: #cfd6c8;
-  text-shadow: 1px 1px 0 #000;
-}
-@keyframes es-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-@keyframes es-twinkle { from { opacity: 0.55; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  .enter-screen .es-bar::after, .enter-screen .es-stars { animation: none; }
-}
-/* a phone held sideways: little room up and down */
-@media (max-height: 430px) {
-  .enter-screen { gap: 10px; }
-  .enter-screen .fort { transform: scale(0.62); margin: -14px 0 -22px; }
-  .enter-screen .es-info { margin-top: -4px; font-size: 13px; }
-  .enter-screen .es-tip { bottom: calc(2.5vh + env(safe-area-inset-bottom, 0px)); font-size: 12px; }
-}
+/* the world's name (under the game's) */
+.enter-screen .ls-tag span { max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the connect screen: the bridge stands built, nothing more laid */
+.connect-screen { --p: 100%; }
+.connect-screen .walker::after { display: none; }
+.connect-screen .walker svg { animation: none; }
 
 /* the platform's logo and tools (Boxity, top left of the game, about 52 px tall) cover the left of a portrait
    phone's top buttons: that whole top right group (buttons, toasts) sits 46 px lower */
@@ -1585,3 +1489,185 @@ body.mobile.portrait .toast { top: max(28%, calc(206px + var(--safe-t, 0px) + 46
 
 /* the lobby (ui/lobby.ts): nobody is hurt or hungry there, so no hearts or food */
 body.lobby .hud { display: none !important; }
+
+/* ---- the lobby's menu (ui/modeMenu.ts): over the lobby island, which the camera circles behind it. On a
+   wide screen the menu keeps to the left over a dim that fades out to the right, where the island shows
+   (ui/index.ts turns the camera so); elsewhere it is in the middle, dimmed at the edges. No backdrop blur
+   (it costs phones a full-screen pass every frame); only the hovered and picked cards move */
+.mode-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: calc(44px + var(--safe-t, 0px)) 12px calc(12px + var(--safe-b, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: #f2f2f2;
+  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
+  text-align: center;
+  user-select: none;
+  -webkit-user-select: none;
+  background: radial-gradient(ellipse at 50% 48%, rgba(6, 8, 22, 0.3) 0%, rgba(6, 8, 22, 0.55) 55%, rgba(6, 8, 22, 0.85) 100%);
+}
+.mode-menu button { font-family: inherit; color: inherit; cursor: pointer; }
+.mm-panel { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(620px, 100%); }
+.mm-top {
+  position: absolute;
+  top: calc(10px + var(--safe-t, 0px));
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.mm-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  font-size: 14px;
+  letter-spacing: 1px;
+  background: rgba(8, 10, 26, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  text-shadow: 1px 1px 0 #000;
+  pointer-events: auto;
+}
+.mm-online i { width: 9px; height: 9px; border-radius: 50%; background: #4be04b; box-shadow: 0 0 6px #4be04b; }
+/* the name in blocks (index.html .ls-logo), the picked type in its colour under it (.ls-tag) */
+.mm-title { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 4px; }
+.mm-title .ls-logo svg { width: min(420px, 82vw, 56vh); }
+.mm-tag-line { font-size: clamp(14px, 2.6vw, 18px); }
+.mm-mode { margin: 0 10px; text-shadow: 2px 2px 0 #000; }
+.mm-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.mm-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  height: 132px;
+  padding: 0 6px 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(rgba(26, 30, 60, 0.86), rgba(10, 12, 30, 0.9));
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+/* the team's colour across the top, and its light rising from the bottom (no color-mix: older phones) */
+.mm-card::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 8px; background: var(--mode); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.3); }
+.mm-card::after { content: ''; position: absolute; z-index: -1; left: -10%; right: -10%; bottom: -45%; height: 100%; background: radial-gradient(closest-side, var(--mode), transparent); opacity: 0.22; transition: opacity 0.12s ease; }
+.mm-card.picked::after { opacity: 0.42; }
+.mm-card:hover { transform: translateY(-3px); border-color: rgba(255, 255, 255, 0.32); }
+.mm-card.picked {
+  transform: translateY(-5px);
+  border-color: var(--mode);
+  background: linear-gradient(rgba(34, 40, 78, 0.9), rgba(14, 16, 38, 0.92));
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5), 0 8px 18px rgba(0, 0, 0, 0.45), 0 0 22px -4px var(--mode);
+}
+.mm-count { position: absolute; top: 16px; right: 9px; display: flex; align-items: center; gap: 5px; font-size: 15px; color: #d8d6f0; text-shadow: 1px 1px 0 #000; }
+/* a person: head and shoulders */
+.mm-person { position: relative; width: 10px; height: 12px; }
+.mm-person::before { content: ''; position: absolute; left: 2px; top: 0; width: 6px; height: 6px; background: currentColor; }
+.mm-person::after { content: ''; position: absolute; left: 0; bottom: 0; width: 10px; height: 5px; background: currentColor; }
+/* one block per player in a team: little lit cubes */
+.mm-blocks { display: flex; gap: 5px; margin-bottom: 2px; }
+.mm-blocks i {
+  width: 16px;
+  height: 16px;
+  background: var(--mode);
+  border: 2px solid rgba(0, 0, 0, 0.5);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.35), inset -3px -3px 0 rgba(0, 0, 0, 0.3), 0 0 8px -1px var(--mode);
+}
+.mm-name { font-size: 20px; text-shadow: 2px 2px 0 #000; white-space: nowrap; }
+.mm-desc { max-width: min(560px, 92vw); min-height: 2.6em; font-size: 15px; line-height: 1.3; color: #dcdaf0; text-shadow: 1px 1px 0 #000; }
+.mm-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: min(380px, 88vw);
+  padding: 13px;
+  font-size: 1.6rem;
+  background: linear-gradient(#72dc52 0%, #4fb636 48%, #3c9128 100%);
+  border: 2px solid #1d4a14;
+  border-radius: 8px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), inset 0 -4px 0 rgba(0, 0, 0, 0.22), 0 6px 18px rgba(0, 0, 0, 0.4), 0 0 24px rgba(110, 220, 80, 0.35);
+  text-shadow: 2px 2px 0 #1d4a14;
+  transition: transform 0.1s ease, filter 0.1s ease;
+}
+.mm-play:hover { transform: translateY(-2px); filter: brightness(1.1); }
+.mm-play:active { transform: translateY(1px); }
+.mm-arrow { width: 0; height: 0; border-style: solid; border-width: 10px 0 10px 16px; border-color: transparent transparent transparent #fff; filter: drop-shadow(2px 2px 0 #1d4a14); }
+.mm-join { display: flex; gap: 8px; width: min(380px, 88vw); }
+.mm-code {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: 1.1rem;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(8, 10, 26, 0.75);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  outline: none;
+}
+.mm-code:focus { border-color: #8be26c; }
+.mm-code::placeholder { color: #8e8ca8; letter-spacing: 1px; text-transform: none; }
+.mm-join-btn {
+  padding: 8px 18px;
+  font-size: 1.1rem;
+  background: linear-gradient(rgba(60, 66, 110, 0.95), rgba(36, 40, 74, 0.95));
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  text-shadow: 1px 1px 0 #000;
+}
+.mm-join-btn:hover { background: linear-gradient(#5fc23f, #3e8f2a); border-color: #1d4a14; }
+.mm-join-btn:disabled { filter: saturate(0.5) brightness(0.8); cursor: progress; }
+.mm-note { min-height: 18px; font-size: 14px; color: #ff8a7a; text-shadow: 1px 1px 0 #000; }
+.mm-foot { display: flex; gap: 22px; }
+.mm-link { padding: 4px 2px; font-size: 16px; background: none; border: none; border-bottom: 2px solid transparent; text-shadow: 1px 1px 0 #000; opacity: 0.85; }
+.mm-link:hover { opacity: 1; border-bottom-color: #8be26c; }
+/* a wide screen: the menu on the left, the island on the right (ui/index.ts MENU_SIDE) */
+@media (min-width: 960px) and (min-aspect-ratio: 4/3) {
+  .mode-menu {
+    align-items: flex-start;
+    padding-left: max(4vw, 28px);
+    background:
+      linear-gradient(90deg, rgba(6, 8, 22, 0.86) 0%, rgba(6, 8, 22, 0.62) 34%, rgba(6, 8, 22, 0) 62%),
+      linear-gradient(rgba(6, 8, 22, 0.35), rgba(6, 8, 22, 0) 22%, rgba(6, 8, 22, 0) 78%, rgba(6, 8, 22, 0.4));
+  }
+  .mm-panel { width: min(560px, 46vw); }
+}
+/* narrow screens (phones held upright): the cards two by two */
+@media (max-width: 600px) {
+  .mm-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: min(340px, 100%); }
+  .mm-card { height: 98px; }
+}
+/* short screens (phones held sideways): everything smaller, the line about the type hidden */
+@media (max-height: 520px) {
+  .mode-menu { justify-content: flex-start; padding-top: calc(40px + var(--safe-t, 0px)); }
+  .mm-panel { gap: 7px; }
+  .mm-title { gap: 5px; margin-bottom: 0; }
+  .mm-title .ls-logo svg { width: min(260px, 50vw); }
+  .mm-tag-line { font-size: 13px; }
+  .mm-card { height: 74px; padding-bottom: 6px; gap: 4px; }
+  .mm-card::before { height: 6px; }
+  .mm-count { top: 11px; font-size: 13px; }
+  .mm-blocks i { width: 11px; height: 11px; }
+  .mm-name { font-size: 16px; }
+  .mm-desc { display: none; }
+  .mm-play { padding: 7px; font-size: 1.25rem; }
+  .mm-code, .mm-join-btn { padding: 5px 10px; font-size: 1rem; }
+  .mm-tag { font-size: 12px; padding: 3px 8px; }
+}

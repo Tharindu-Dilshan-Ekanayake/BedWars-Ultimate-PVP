@@ -24,8 +24,10 @@ import { B, bedFoot, FACING_DIR, isBed } from './blocks.ts'
 import { CHUNK } from './constants.ts'
 import { BLOCK_DATA } from './content/index.ts'
 
-/** fewest players a match starts with (the seats: the match type's, sim/modes.ts) */
+/** fewest players a match starts with without bots (BW_BOTS=0; the seats: the match type's, sim/modes.ts) */
 export const BW_MIN_PLAYERS = 2
+/** a match not full this long after its first player came in gets bots in the empty seats (s; rooms/bots.ts) */
+export const BOT_WAIT_SECONDS = 30
 /** y of the islands' top blocks (players stand at BW_Y + 1) */
 export const BW_Y = 40
 /** y of the waiting room's glass floor */
@@ -104,6 +106,8 @@ export const teamDef = (id: number): TeamDef | undefined => TEAMS[id - 1]
 type Spot = { x: number; y: number; z: number }
 /** a team island's block (u: right, v: towards the middle) */
 const at = (t: TeamDef, u: number, v: number) => ({ x: t.cx + t.rx * u + t.fx * v, z: t.cz + t.rz * u + t.fz * v })
+/** a team island's block by (u, v) as above (the bots find their way by it: rooms/bots.ts) */
+export const islandCell = at
 
 /** where a team's players (re)spawn (feet), and the yaw that looks to the middle */
 export const teamSpawn = (t: TeamDef): Spot => {
@@ -144,84 +148,238 @@ const GRASS = B.grass_block
 const DIRT = B.dirt
 const STONE = B.stone
 const COBBLE = B.cobblestone
+const MOSSY_COBBLE = blockId('mossy_cobblestone')
 const SMOOTH = blockId('smooth_stone')
 const BRICKS = blockId('stone_bricks')
+const MOSSY = blockId('mossy_stone_bricks')
+const CRACKED = blockId('cracked_stone_bricks')
+const CHISELED = blockId('chiseled_stone_bricks')
 const GLASS = blockId('glass')
-const LANTERN = blockId('lantern')
+const LANTERN = B.lantern
+const HANGING_LANTERN = B.hanging_lantern
 const IRON_BLOCK = blockId('iron_block')
 const DIAMOND_BLOCK = blockId('diamond_block')
 const JADE_BLOCK = blockId('jade_block')
 const LECTERN = blockId('lectern')
+// the middle hall's timber: oak posts, dark beams, pale panels, a clay-brick roof
+const LOG = B.oak_log
+const PLANKS = B.oak_planks
+const BEAM = B.spruce_planks
+const RIDGE = B.stripped_spruce_log
+const PANEL = blockId('polished_limestone')
+const ROOF = blockId('bricks')
+const LEAVES = B.oak_leaves
+/** a ladder hanging on the block to its north (+1 e, +2 s, +3 w: the side it hangs on) */
+const LADDER = B.ladder_n
+const TUFT = B.short_grass
+const FERN = B.fern
+const ROSE = B.rose
+/** the map's plants: they break, and a block may be put in their place (bwPlaced) */
+const PLANTS = new Set<number>([TUFT, FERN, ROSE])
 
 /** the column's blocks from COL_Y0 up (everything else is air) */
-const COL_Y0 = BW_Y - 8
+const COL_Y0 = BW_Y - 12
 const COL_H = WAIT_Y + 6 - COL_Y0
 const col = new Uint16Array(COL_H)
 const put = (y: number, id: number) => (col[y - COL_Y0] = id)
 
+/** a fixed number 0..99 for a cell: the map's variety, the same on the server and in every browser */
+const cellHash = (x: number, y: number, z: number) => {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177)
+  h = Math.imul(h ^ (h >>> 13), 1103515245)
+  return ((h ^ (h >>> 16)) >>> 0) % 100
+}
+/** a cliff block: stone bricks, some mossy, a few cracked */
+const cliff = (x: number, y: number, z: number) => {
+  const h = cellHash(x, y, z)
+  return h < 22 ? MOSSY : h < 34 ? CRACKED : BRICKS
+}
+/** what grows on a grass cell: a tuft (rate in 100), now and then a fern or a rose, else nothing */
+const plantAt = (x: number, z: number, rate: number) => {
+  const h = cellHash(x, 7, z)
+  return h < rate ? TUFT : h < rate + 3 ? FERN : h < rate + 5 ? ROSE : AIR
+}
+/** the deep underside's stone: cobble, some of it mossy */
+const rubble = (x: number, y: number, z: number) => (cellHash(x, y, z) < 30 ? MOSSY_COBBLE : COBBLE)
+
 /** a team island's outline, `k` blocks in from its edge (k = 0: the top; the island narrows downwards) */
 const inIsle = (u: number, v: number, k: number) => Math.abs(u) <= 6 - k && v >= -7 + k && v <= 6 - k && !(k === 0 && Math.abs(u) === 6 && (v === -7 || v === 6))
 
-const teamColumn = (t: TeamDef, u: number, v: number) => {
+const teamColumn = (t: TeamDef, u: number, v: number, x: number, z: number) => {
   if (!inIsle(u, v, 0)) return false
   const y = BW_Y
+  const au = Math.abs(u)
   // the top: grass; the spawn pad in the team's colour; the generator's pad
   let top: number = GRASS
-  if (Math.abs(u) <= 1 && v >= -3 && v <= -1) top = t.concrete
-  if (Math.abs(u) <= 1 && v >= -7 && v <= -5) top = u === 0 && v === -6 ? IRON_BLOCK : SMOOTH
+  if (au <= 1 && v >= -3 && v <= -1) top = t.concrete
+  if (au <= 1 && v >= -7 && v <= -5) top = u === 0 && v === -6 ? IRON_BLOCK : SMOOTH
   put(y, top)
-  put(y - 1, DIRT)
-  put(y - 2, DIRT)
-  for (let k = 1; k <= 4; k++) if (inIsle(u, v, k)) put(y - 2 - k, k === 4 ? COBBLE : STONE)
+  // the sides: a stone-brick cliff round the edge, earth inside; under it the island narrows to a point
+  const rim = !inIsle(u, v, 1)
+  for (let d = 1; d <= 3; d++) put(y - d, rim ? cliff(x, y - d, z) : d < 3 ? DIRT : STONE)
+  for (let k = 1; k <= 6; k++) {
+    if (!inIsle(u, v, k)) break
+    const yy = y - 3 - k
+    put(yy, k >= 5 ? rubble(x, yy, z) : k <= 2 && !inIsle(u, v, k + 1) ? cliff(x, yy, z) : STONE)
+  }
   // posts in the team's colour at the corners, lanterns on top
-  if (Math.abs(u) === 5 && (v === -6 || v === 5)) {
+  if (au === 5 && (v === -6 || v === 5)) {
     put(y + 1, t.concrete)
     put(y + 2, t.concrete)
     put(y + 3, LANTERN)
+    return true
   }
   // the shop stand, and the team's chest across the spawn pad (its front to the pad)
   if (u === -4 && v === -2) put(y + 1, LECTERN)
-  if (u === 4 && v === -2) put(y + 1, B.chest_n + Math.max(0, FACING_DIR.findIndex(([dx, dz]) => dx === -t.rx && dz === -t.rz)))
+  else if (u === 4 && v === -2) put(y + 1, B.chest_n + Math.max(0, FACING_DIR.findIndex(([dx, dz]) => dx === -t.rx && dz === -t.rz)))
   // the bed: its head towards the middle
-  if (u === 0 && (v === 3 || v === 4)) {
+  else if (u === 0 && (v === 3 || v === 4)) {
     const foot = bedFoot(t.bedBlock, t.facing)
     put(y + 1, v === 3 ? foot : foot + 4)
   }
+  // grass and a few flowers, off the pads, round the bed, the shop and the chest
+  else if (au >= 2 && !(au === 2 && v >= 1) && !(au >= 3 && au <= 5 && v >= -3 && v <= -1)) put(y + 1, plantAt(x, z, 16))
   return true
 }
 
-const diamondColumn = (dx: number, dz: number) => {
+/** a diamond island: `r` blocks round its middle, the corners cut */
+const inDiamond = (ax: number, az: number, r: number) => ax <= r && az <= r && ax + az <= r + 2
+const diamondColumn = (dx: number, dz: number, x: number, z: number) => {
   const ax = Math.abs(dx)
   const az = Math.abs(dz)
-  if (ax > 3 || az > 3 || (ax === 3 && az === 3)) return false
-  put(BW_Y, dx === 0 && dz === 0 ? DIAMOND_BLOCK : GRASS)
-  put(BW_Y - 1, DIRT)
-  if (ax <= 2 && az <= 2) put(BW_Y - 2, STONE)
-  if (ax <= 1 && az <= 1) put(BW_Y - 3, STONE)
-  if (ax === 0 && az === 0) put(BW_Y - 4, COBBLE)
+  if (!inDiamond(ax, az, 4)) return false
+  // the generator on a carved pad, grass round it, a cliff of stone bricks under the edge
+  put(BW_Y, ax <= 1 && az <= 1 ? (ax === 0 && az === 0 ? DIAMOND_BLOCK : CHISELED) : GRASS)
+  const rim = !inDiamond(ax, az, 3)
+  put(BW_Y - 1, rim ? cliff(x, BW_Y - 1, z) : DIRT)
+  put(BW_Y - 2, rim ? cliff(x, BW_Y - 2, z) : DIRT)
+  for (let k = 1; k <= 4; k++) {
+    if (!inDiamond(ax, az, 4 - k)) break
+    const yy = BW_Y - 2 - k
+    put(yy, k === 4 ? rubble(x, yy, z) : k === 1 && !inDiamond(ax, az, 2) ? cliff(x, yy, z) : STONE)
+  }
+  // four pillars round the generator, lanterns on top
+  if (ax === 2 && az === 2) {
+    put(BW_Y + 1, BRICKS)
+    put(BW_Y + 2, BRICKS)
+    put(BW_Y + 3, CHISELED)
+    put(BW_Y + 4, LANTERN)
+  } else if (ax > 1 || az > 1) put(BW_Y + 1, plantAt(x, z, 14))
   return true
+}
+
+/** the middle island: an octagon `r` across from its middle */
+const inMiddle = (ax: number, az: number, r: number) => ax <= r && az <= r && ax + az <= r * 1.42
+/** the hall over the jade generators: its walls' half-lengths, and its upper floor */
+const HALL_X = 7
+const HALL_Z = 5
+const HALL_FLOOR = BW_Y + 6
+
+/**
+ * The middle's hall: open on every side below (the jade generators under it), an upper floor up two
+ * ladders, timber walls with a band of windows and a doorway at each end, a steep roof along x.
+ */
+const hallColumn = (x: number, z: number, ax: number, az: number) => {
+  const F = HALL_FLOOR
+  const inside = ax <= HALL_X && az <= HALL_Z
+  const endWall = ax === HALL_X && az <= HALL_Z
+  const sideWall = az === HALL_Z && ax <= HALL_X
+  const ladder = x === 0 && az === HALL_Z - 1
+  // the pillars below: the corners and the middle of each long side
+  if (sideWall && (ax === 0 || ax === HALL_X)) for (let y = BW_Y + 1; y < F; y++) put(y, LOG)
+  // the ladders up, on the middle pillars
+  if (ladder) for (let y = BW_Y + 1; y <= F + 1; y++) put(y, LADDER + (z < 0 ? 0 : 2))
+  else if (inside) put(F, endWall || sideWall ? BEAM : PLANKS)
+  // lanterns: hung under the floor, standing in the upper room's corners
+  if (az === 0 && (ax === 0 || ax === 5)) put(F - 1, HANGING_LANTERN)
+  if (ax === HALL_X - 1 && az === HALL_Z - 1) put(F + 1, LANTERN)
+  // the upper walls: posts, pale panels, a band of windows; a doorway in each end
+  if (endWall || sideWall)
+    for (let y = F + 1; y <= F + 3; y++) {
+      let b = PANEL
+      if ((sideWall && (ax === 0 || ax === 4 || ax === HALL_X)) || (endWall && az === HALL_Z)) b = LOG
+      else if (endWall && az <= 1) b = y <= F + 2 ? AIR : BEAM
+      else if (y === F + 2 && (sideWall || az >= 3)) b = GLASS
+      put(y, b)
+    }
+  // the top beams
+  if (endWall || sideWall) put(F + 4, BEAM)
+  // the roof: a row a step up and in on each side, the ridge over the middle; the ends filled in under it
+  if (ax <= HALL_X + 1) {
+    const h = 6 - az
+    if (h >= 0) put(F + 4 + h, h === 6 ? RIDGE : ROOF)
+    if (ax === HALL_X) for (let k = 1; k < h; k++) put(F + 4 + k, k === 2 && az === 0 ? GLASS : PANEL)
+  }
 }
 
 const middleColumn = (x: number, z: number) => {
   const ax = Math.abs(x)
   const az = Math.abs(z)
-  if (ax > 8 || az > 8 || ax + az > 13) return false
+  if (!inMiddle(ax, az, 12)) return false
+  const hall = ax <= HALL_X && az <= HALL_Z
+  const path = !hall && (ax <= 1 || az <= 1)
+  // the top: grass; stone paths out to the four sides; the hall's floor with the jade generators' pads
   let top: number = GRASS
-  // the jade generators' pads
-  if (az <= 1 && ax >= 2 && ax <= 4) top = az === 0 && ax === 3 ? JADE_BLOCK : SMOOTH
+  if (hall) top = az <= 1 && ax >= 2 && ax <= 4 ? (az === 0 && ax === 3 ? JADE_BLOCK : SMOOTH) : BRICKS
+  else if (path) top = cliff(x, BW_Y, z)
   put(BW_Y, top)
-  put(BW_Y - 1, DIRT)
-  put(BW_Y - 2, DIRT)
-  if (ax <= 7 && az <= 7 && ax + az <= 11) put(BW_Y - 3, STONE)
-  if (ax <= 6 && az <= 6 && ax + az <= 9) put(BW_Y - 4, STONE)
-  if (ax <= 4 && az <= 4 && ax + az <= 6) put(BW_Y - 5, STONE)
-  if (ax <= 2 && az <= 2) put(BW_Y - 6, COBBLE)
-  // a lamp post in the very middle
-  if (ax === 0 && az === 0) {
-    for (let y = BW_Y + 1; y <= BW_Y + 3; y++) put(y, BRICKS)
-    put(BW_Y + 4, LANTERN)
+  // the sides: a stone-brick cliff; under it the island narrows to a point
+  const rim = !inMiddle(ax, az, 11)
+  for (let d = 1; d <= 3; d++) put(BW_Y - d, rim ? cliff(x, BW_Y - d, z) : d < 3 ? DIRT : STONE)
+  for (let j = 1; j <= 8; j++) {
+    const r = 11 - j * 1.35
+    if (!inMiddle(ax, az, r)) break
+    const yy = BW_Y - 3 - j
+    put(yy, j >= 7 ? rubble(x, yy, z) : j <= 2 && !inMiddle(ax, az, r - 1) ? cliff(x, yy, z) : STONE)
   }
+  if (ax <= HALL_X + 1 && az <= HALL_Z + 1) hallColumn(x, z, ax, az)
+  else if (top === GRASS) put(BW_Y + 1, plantAt(x, z, 12))
   return true
+}
+
+/** rocks floating high between the islands, off the ways players bridge (some with a tree) */
+type Rock = { x: number; z: number; y: number; r: number; tree: boolean }
+const ROCKS: readonly Rock[] = [
+  { x: 14, z: -44, y: BW_Y + 14, r: 3, tree: true },
+  { x: 44, z: 14, y: BW_Y + 12, r: 3, tree: true },
+  { x: -14, z: 44, y: BW_Y + 15, r: 3, tree: true },
+  { x: -44, z: -14, y: BW_Y + 13, r: 3, tree: true },
+  { x: -13, z: -47, y: BW_Y + 10, r: 2, tree: false },
+  { x: 47, z: -13, y: BW_Y + 11, r: 2, tree: false },
+  { x: 13, z: 47, y: BW_Y + 10, r: 2, tree: false },
+  { x: -47, z: 13, y: BW_Y + 11, r: 2, tree: false },
+  { x: 17, z: 7, y: BW_Y + 12, r: 2, tree: false },
+  { x: -7, z: 17, y: BW_Y + 13, r: 2, tree: false },
+  { x: -17, z: -7, y: BW_Y + 12, r: 2, tree: false },
+  { x: 7, z: -17, y: BW_Y + 13, r: 2, tree: false }
+]
+const rockColumn = (x: number, z: number) => {
+  let any = false
+  for (const k of ROCKS) {
+    const dx = x - k.x
+    const dz = z - k.z
+    const d2 = dx * dx + dz * dz
+    if (d2 > k.r * k.r + 1) continue
+    any = true
+    // grass on top, earth, then stone to a rough point
+    put(k.y, GRASS)
+    const depth = 1 + Math.round((k.r + 0.5 - Math.sqrt(d2)) * 1.5)
+    for (let i = 1; i <= depth; i++) put(k.y - i, i === 1 ? DIRT : cellHash(x, k.y - i, z) < 25 ? MOSSY_COBBLE : STONE)
+    const ax = Math.abs(dx)
+    const az = Math.abs(dz)
+    if (k.tree && ax + az <= 2) {
+      // a small oak in the middle
+      if (ax + az === 0) {
+        for (let y = k.y + 1; y <= k.y + 3; y++) put(y, LOG)
+        put(k.y + 4, LEAVES)
+        put(k.y + 5, LEAVES)
+      } else {
+        put(k.y + 3, LEAVES)
+        if (ax + az === 1) put(k.y + 4, LEAVES)
+      }
+    } else put(k.y + 1, plantAt(x, z, 24))
+  }
+  return any
 }
 
 /** the waiting room: a glass floor with glass walls round it, high over the middle */
@@ -244,11 +402,12 @@ const fillColumn = (x: number, z: number) => {
     const dx = x - t.cx
     const dz = z - t.cz
     if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue
-    any = teamColumn(t, dx * t.rx + dz * t.rz, dx * t.fx + dz * t.fz) || any
+    any = teamColumn(t, dx * t.rx + dz * t.rz, dx * t.fx + dz * t.fz, x, z) || any
   }
   const ddx = x - Math.sign(x) * DIAMOND_AT
   const ddz = z - Math.sign(z) * DIAMOND_AT
-  if (x !== 0 && z !== 0) any = diamondColumn(ddx, ddz) || any
+  if (x !== 0 && z !== 0) any = diamondColumn(ddx, ddz, x, z) || any
+  any = rockColumn(x, z) || any
   return any
 }
 
@@ -289,8 +448,14 @@ const onGenerator = (x: number, y: number, z: number) => {
 export const bwMayPlace = (x: number, y: number, z: number) =>
   Math.abs(x) <= BUILD_HALF && Math.abs(z) <= BUILD_HALF && y >= BUILD_MIN_Y && y <= BUILD_MAX_Y && !onGenerator(x, y, z)
 
-/** was the block at (x, y, z) put there by a player? (only those may be broken; the map stays) */
-export const bwPlaced = (x: number, y: number, z: number) => bwBlock(x, y, z) === AIR
+/**
+ * May the block at (x, y, z) be broken: one a player put there, or one of the map's plants (a block may be
+ * put in a plant's place too, and broken again). The rest of the map stays.
+ */
+export const bwPlaced = (x: number, y: number, z: number) => {
+  const m = bwBlock(x, y, z)
+  return m === AIR || PLANTS.has(m)
+}
 
 /** blocks a blast orb does not break (glass of any colour, obsidian, beds; the map's blocks never break anyway) */
 const BLAST_PROOF = new Set<number>([GLASS, blockId('obsidian'), ...TEAMS.map(t => blockId(`${t.dye}_stained_glass`))])
@@ -521,9 +686,9 @@ export type BwPlayerView = { n: string; t: number; k: number; f: number; b: numb
 export type BwState = {
   k: 'state'
   phase: BwPhase
-  /** seconds left in this phase (starting: to the start; ended: to the next match); -1 none */
+  /** seconds left in this phase (waiting: to the start with bots in the empty seats, -1 before anyone is in or with bots off; starting: to the start; ended: to the next match); -1 none */
   left: number
-  /** players in the room, and how many a match needs / seats */
+  /** players in the room (bots too), and how many a match needs (1 with bots on: the bots fill the rest) / seats */
   n: number
   need: number
   max: number

@@ -10,6 +10,10 @@
  * and only for the pixels where the sky shows: it sits on the far plane and is drawn after the land
  * (like a skybox), so the depth test skips everything already covered.
  *
+ * Below the horizon: the void deepens the further down one looks, and a sea of clouds drifts far under
+ * the islands (a layer at SEA_Y, seen with parallax as the camera moves): one small noise texture made in code, read once a pixel on LOW and twice above it, in the
+ * same draw. Lit like the clouds above: white by day, pink and orange at sunset, dim blue at night.
+ *
  * Night to sunrise and sunset to night are smooth all the way: every colour, light and fade here follows
  * eased curves of the time (time.ts: daylight, twilight, the sun's eased speed), never a step, so the
  * sky never jumps from one look to the next.
@@ -106,6 +110,9 @@ export const setSkyColor = (ev: SkyEvent, color: THREE.Color | null) => {
 const EVENT_FOG_FAR = 20
 const EVENT_FOG_NEAR = 2
 
+/** the sea of clouds' layer (world y): far under the islands (theirs are at 40, the void's floor at 10) */
+const SEA_Y = -12
+
 const domeVertex = /* glsl */ `
 varying vec3 vDir;
 void main() {
@@ -121,6 +128,14 @@ uniform vec3 uGlow;
 uniform vec3 uCore;
 uniform vec3 uSunDir;
 uniform float uGlowAmt;
+uniform vec3 uDeep;
+uniform vec3 uSeaLit;
+uniform vec3 uSeaShade;
+uniform vec3 uCam;
+uniform float uTime;
+uniform float uSea;
+uniform float uDetail;
+uniform sampler2D uNoise;
 varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
@@ -136,10 +151,78 @@ void main() {
   float core = s8 * s8 * s8;
   col = mix(col, uGlow, clamp(wide * uGlowAmt, 0.0, 1.0));
   col = mix(col, uCore, clamp(core * uGlowAmt, 0.0, 1.0));
-  // below the horizon: the fog's colour (what the land fades into)
-  col = mix(col, uBelow, smoothstep(0.0, -0.06, d.y));
+  // below the horizon: the fog's colour at first (what the land fades into), deeper further down
+  float down = max(-d.y, 0.0);
+  vec3 under = mix(uBelow, uDeep, smoothstep(0.03, 0.6, down));
+  if (uSea > 0.0 && down > 0.002) {
+    // the sea of clouds, far under the islands: where the ray meets its layer
+    float h = max(uCam.y - (${SEA_Y.toFixed(1)}), 4.0);
+    float dist = h / down;
+    vec2 p = uCam.xz + d.xz * dist;
+    vec2 uv = p * 0.0042 + vec2(uTime * 0.0016, 0.0);
+    float n = texture2D(uNoise, uv).r;
+    if (uDetail > 0.5) n = n * 0.62 + texture2D(uNoise, uv * 2.3 + vec2(0.37, uTime * 0.001)).r * 0.38;
+    float c = smoothstep(0.44, 0.66, n);
+    // the thick parts lit, the thin edges in shade; a low sun's glow on its side
+    vec3 cloud = mix(uSeaShade, uSeaLit, smoothstep(0.5, 0.8, n));
+    cloud = mix(cloud, uGlow, clamp(wide * uGlowAmt * 0.55, 0.0, 1.0));
+    // into the haze far off (and so at the horizon)
+    under = mix(under, cloud, c * uSea * exp(-dist * 0.0024));
+  }
+  col = mix(col, under, smoothstep(0.0, -0.06, d.y));
   gl_FragColor = vec4(col, 1.0);
 }`
+
+/**
+ * The sea's noise: tileable value noise in four octaves (64 x 64 cells... 8 x 8), 128 x 128, made once in
+ * code (about 2 ms); repeated, smooth and mipmapped (its far side blurs instead of shimmering).
+ */
+const seaNoise = () => {
+  const N = 128
+  const data = new Uint8Array(N * N * 4)
+  const lattice = (period: number, seed: number) => {
+    const v = new Float32Array(period * period)
+    let s = seed
+    for (let i = 0; i < v.length; i++) {
+      s = (s * 16807) % 2147483647
+      v[i] = s / 2147483647
+    }
+    return v
+  }
+  const octaves = [8, 16, 32, 64].map((p, i) => ({ p, v: lattice(p, 7919 * (i + 3)), w: 0.5 ** i }))
+  const total = octaves.reduce((a, o) => a + o.w, 0)
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      let n = 0
+      for (const o of octaves) {
+        const fx = (x / N) * o.p
+        const fy = (y / N) * o.p
+        const x0 = Math.floor(fx)
+        const y0 = Math.floor(fy)
+        const tx = fx - x0
+        const ty = fy - y0
+        const sx = tx * tx * (3 - 2 * tx)
+        const sy = ty * ty * (3 - 2 * ty)
+        const at = (a: number, b: number) => o.v[(b % o.p) * o.p + (a % o.p)]
+        const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx
+        const bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx
+        n += (top + (bottom - top) * sy) * o.w
+      }
+      const b = Math.round((n / total) * 255)
+      const i = (y * N + x) * 4
+      data[i] = data[i + 1] = data[i + 2] = b
+      data[i + 3] = 255
+    }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.magFilter = THREE.LinearFilter
+  t.minFilter = THREE.LinearMipmapLinearFilter
+  t.generateMipmaps = true
+  t.needsUpdate = true
+  return t
+}
+const DUSK_SEA = new THREE.Color(0xffb08f)
+const NIGHT_SEA = new THREE.Color(0x26324e)
 
 const CLOUD_CELL = 12
 const CLOUD_RANGE = 20 // cells each way
@@ -199,7 +282,15 @@ export default class Sky {
       uGlow: { value: new THREE.Color().copy(DUSK_GLOW) },
       uCore: { value: new THREE.Color().copy(DUSK_CORE) },
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
-      uGlowAmt: { value: 0 }
+      uGlowAmt: { value: 0 },
+      uDeep: { value: new THREE.Color().copy(DAY_ZENITH) },
+      uSeaLit: { value: new THREE.Color(1, 1, 1) },
+      uSeaShade: { value: new THREE.Color().copy(DAY_HORIZON) },
+      uCam: { value: new THREE.Vector3() },
+      uTime: { value: 0 },
+      uSea: { value: 1 },
+      uDetail: { value: 1 },
+      uNoise: { value: seaNoise() }
     }
     const domeMat = new THREE.ShaderMaterial({ uniforms: this.domeUniforms, vertexShader: domeVertex, fragmentShader: domeFragment, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false })
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 12), domeMat)
@@ -264,6 +355,14 @@ export default class Sky {
     uCore: { value: THREE.Color }
     uSunDir: { value: THREE.Vector3 }
     uGlowAmt: { value: number }
+    uDeep: { value: THREE.Color }
+    uSeaLit: { value: THREE.Color }
+    uSeaShade: { value: THREE.Color }
+    uCam: { value: THREE.Vector3 }
+    uTime: { value: number }
+    uSea: { value: number }
+    uDetail: { value: number }
+    uNoise: { value: THREE.DataTexture }
   }
   stars: THREE.Points
   starMaterial: THREE.PointsMaterial
@@ -440,6 +539,19 @@ export default class Sky {
     if (this.dome.visible) {
       u.uBelow.value.copy(this.fog.color)
       this.dome.position.copy(this.camera.position)
+      // the void below: deeper than the top of the sky; the sea of clouds in it (the Clouds option; its
+      // second, finer layer above LOW), lit like the clouds above
+      u.uDeep.value.copy(u.uZenith.value).multiplyScalar(0.8)
+      u.uCam.value.copy(this.camera.position)
+      u.uTime.value = cloudTime % 100000
+      u.uSea.value = this.cloudsOn ? 1 : 0
+      u.uDetail.value = quality.get().seaDetail ? 1 : 0
+      const lit = u.uSeaLit.value
+      lit.copy(NIGHT_SEA).lerp(WHITE, d)
+      if (dusk > 0) lit.lerp(DUSK_SEA, dusk * 0.65 * (1 - oc))
+      if (oc > 0) lit.multiplyScalar(1 - oc * (0.3 + 0.3 * storm))
+      if (flash > 0) lit.lerp(FLASH, flash * 0.5)
+      u.uSeaShade.value.copy(lit).lerp(u.uDeep.value, 0.45)
     }
 
     // sun, moon, stars follow the camera; the moon and the stars keep their own calm pace (time.ts moonAngle:

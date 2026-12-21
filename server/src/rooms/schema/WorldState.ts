@@ -74,7 +74,11 @@ export const WorldState = schema(
     items: t.map(ItemState).view(),
 
     // what is written on signs, keyed by "x,y,z": the lines with '\n' between them (sim/signs.ts); everyone gets them (the lobby labels its ways in)
-    signs: t.map('string')
+    signs: t.map('string'),
+
+    // the lobby's menu: players on this server per match type ('solo', 'doubles', 'threes', 'fours') and in
+    // lobbies ('lobby'); written by the lobby every few seconds (rooms/lobby.ts), empty in a match
+    counts: t.map('uint16')
   },
   'WorldState'
 )

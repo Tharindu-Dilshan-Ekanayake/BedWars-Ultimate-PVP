@@ -1,4 +1,4 @@
-import { Room, type Client, type AuthContext } from 'colyseus'
+import { Room, matchMaker, type Client, type AuthContext } from 'colyseus'
 import { ItemState, PlayerState, WorldState } from './schema/WorldState.ts'
 import {
   deviceGuestKey,
@@ -12,9 +12,10 @@ import { GameSession } from '../sim/session.ts'
 import { GEN_BEDWARS, GEN_LOBBY, findWorldSpawn, generateChunk } from '../sim/worldgen.ts'
 import { BW_VIEW, teamDef } from '../sim/bedwars.ts'
 import { LOBBY_VIEW } from '../sim/lobby.ts'
-import { LOBBY_SEATS, MODES, modeById } from '../sim/modes.ts'
+import { LOBBY_SEATS, MODES, ROOM_CODE_CHARS, ROOM_CODE_LEN, cleanRoomCode, modeById } from '../sim/modes.ts'
 import { isBed } from '../sim/blocks.ts'
 import { BedWarsMatch, type BwHost } from './bedwars.ts'
+import { BotCrew } from './bots.ts'
 import { LobbyGame } from './lobby.ts'
 import type { RoomGame } from './game.ts'
 import Inventory, { applyInvOp, type InvOp } from '../sim/inventory.ts'
@@ -49,6 +50,8 @@ const MAX_CHUNKS_PER_REQUEST = 400
 // per-player chunk budget: refills 300 chunks / s, bursts up to 1200 (the whole map is far less)
 const CHUNK_RATE = 300
 const CHUNK_BURST = 1200
+/** find_room (the lobby menu's Join): a few lookups at once, then one a second (each asks the matchmaker) */
+const FIND_BURST = 5
 // Boxity emote catalogue ids are 24-char hex strings
 const EMOTE_ID_RE = /^[a-f0-9]{24}$/i
 // simulation step (ms)
@@ -112,6 +115,9 @@ type PlayerData = {
   /** chunk requests left (token bucket, see CHUNK_RATE) and when it was last refilled */
   chunkTokens: number
   chunkAt: number
+  /** room-code lookups left (find_room: FIND_BURST, one more a second) and when last refilled */
+  findTokens?: number
+  findAt?: number
   /** the chest this player has open ("x,y,z"), null when none */
   openChest: string | null
   /** last input (moving, looking, mining...): idle players are kicked to free the seat */
@@ -185,6 +191,8 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
   private chestActor = ''
   /** the match (rooms/bedwars.ts) or the lobby (rooms/lobby.ts) */
   private game!: RoomGame
+  /** a match's bots in its empty seats (rooms/bots.ts): players without a connection; null in the lobby */
+  private bots: BotCrew | null = null
   /** players out of the game's way (dead, or watching): in no one's view, dead to the sim */
   private ghosts = new Set<string>()
   /**
@@ -590,6 +598,31 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
       if ('proportions' in msg) p.proportions = sanitizeProportions(msg.proportions)
     },
 
+    // the lobby menu's Join: is there a room with this code on this server? (its kind, and whether a match
+    // runs there: joining one then watches it). Another server's rooms: the browser asks Boxity's directory
+    find_room: async (client: Client, msg: { code?: unknown }) => {
+      const code = cleanRoomCode(msg?.code)
+      const pd = this.players.get(client.sessionId)
+      if (!pd) return
+      const now = Date.now()
+      pd.findTokens = Math.min(FIND_BURST, (pd.findTokens ?? FIND_BURST) + (now - (pd.findAt ?? now)) / 1000)
+      pd.findAt = now
+      if (pd.findTokens < 1) {
+        client.send('room_found', { code, ok: false, busy: true })
+        return
+      }
+      pd.findTokens--
+      let found: { name: string; clients: number; maxClients: number; private: boolean } | null = null
+      if (code)
+        try {
+          const [r] = await matchMaker.query({ roomId: code })
+          if (r) found = { name: r.name, clients: r.clients, maxClients: r.maxClients, private: !!r.private }
+        } catch {
+          // (no answer: not found)
+        }
+      client.send('room_found', { code, ok: !!found && found.clients < found.maxClients, ...(found ?? {}) })
+    },
+
     // Boxity emote picker: replicate the catalogue id; '' stops the emote
     emote: (client: Client, msg: EmoteMessage) => {
       this.active(client)
@@ -604,7 +637,16 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
 
   // ------------------------------------------------------------ the match
 
-  onCreate(options: CreateOptions = {}) {
+  async onCreate(options: CreateOptions = {}) {
+    // a short code for an id: friends join by it (cleanRoomCode); one no room on this server has yet
+    for (let i = 0; i < 20; i++) {
+      let code = ''
+      for (let k = 0; k < ROOM_CODE_LEN; k++) code += ROOM_CODE_CHARS[Math.floor(Math.random() * ROOM_CODE_CHARS.length)]
+      if (!(await matchMaker.query({ roomId: code })).length) {
+        this.roomId = code
+        break
+      }
+    }
     // the lobby, or a match of one type (Doubles if the kind named none)
     const lobby = options?.mode === 'lobby'
     const mode = modeById(options?.mode) ?? MODES[1]
@@ -631,6 +673,8 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
           // armour may have worn: the inventory goes back with the next flush
           const pd = this.players.get(playerId)
           if (pd) pd.invDirty = true
+          // (a bot keeps its own health: rooms/bots.ts)
+          this.bots?.hurt(playerId, amount, x, z, knock ?? 1)
           this.clients.find(c => c.sessionId === playerId)?.send('hurt', { amount, x, z, blocked: !!blocked, ...(tap ? { tap: true } : {}), ...(knock && knock !== 1 ? { kb: Math.round(knock * 100) / 100 } : {}) })
         },
         // a player's blow or arrow hurt another: named if they die soon; landing a hit ends the striker's spawn guard
@@ -640,6 +684,7 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
           if (apd) apd.protectUntil = 0
           if (!tpd) return
           tpd.lastHit = { id: attackerId, name: this.nameOf(attackerId), at: Date.now() }
+          this.bots?.struck(targetId, attackerId)
         },
         onPickup: (playerId, item, count) => {
           const pd = this.players.get(playerId)
@@ -667,8 +712,23 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
       playerId => this.players.get(playerId)?.inv ?? null
     )
     // the match (or the lobby) runs here; teammates leave each other alone
-    const game: RoomGame = lobby ? new LobbyGame(this.lobbyHost()) : new BedWarsMatch(this.bwHost(), mode)
+    const match = lobby ? null : new BedWarsMatch(this.bwHost(), mode)
+    const game: RoomGame = match ?? new LobbyGame(this.lobbyHost())
     this.game = game
+    if (match)
+      this.bots = new BotCrew({
+        world: this.world,
+        session: this.session,
+        match,
+        player: id => this.state.players.get(id),
+        inv: id => this.players.get(id)?.inv ?? null,
+        died: id => {
+          const p = this.state.players.get(id)
+          if (!p || p.dead) return
+          p.dead = true
+          this.game.died(id)
+        }
+      })
     this.session.friendly = (a, b) => game.sameTeam(a, b)
     this.session.thrown = (p, item, fx, fy, fz, ux, uy, uz) => game.thrown(p.id, item, fx, fy, fz, ux, uy, uz)
     // the spawn guard: a player who just (re)spawned cannot be hurt by other players for a moment
@@ -692,6 +752,48 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
     if (!pd) return
     pd.spawn = { x: at.x, y: at.y, z: at.z }
     pd.protectUntil = Date.now() + SPAWN_GUARD_MS
+    // (a bot has no browser to move it there)
+    this.bots?.placeAt(id, at)
+  }
+
+  /** n bots into the match's empty seats: room state and an inventory as any player's, then into the match */
+  private addBots(n: number) {
+    const bots = this.bots
+    if (!bots) return
+    for (let i = 0; i < n && this.players.size < this.seats; i++) {
+      const { id, name } = bots.next()
+      this.players.set(id, { key: null, inv: new Inventory(), seq: 0, invDirty: false, chunkTokens: 0, chunkAt: 0, openChest: null, lastInput: Date.now(), afkWarned: false })
+      const p = new PlayerState()
+      const at = this.game.spawnFor(id)
+      p.x = at.x
+      p.y = at.y + EYE_HEIGHT
+      p.z = at.z
+      p.ry = 0
+      p.playerId = id
+      p.username = ''
+      p.displayName = name
+      // (the default Boxity avatar, as a guest without a look of their own)
+      p.equipped = sanitizeEquipped(undefined)
+      p.proportions = sanitizeProportions(undefined)
+      p.emote = ''
+      p.emoteAt = 0
+      p.dead = false
+      this.state.players.set(id, p)
+      bots.add(id, name)
+      this.reveal(p, p.x, p.z, this.view)
+      this.game.join(id)
+    }
+  }
+
+  /** a bot leaves the match and the room (its seat for a player, or the match is over) */
+  private removeBot(id: string) {
+    if (!this.bots?.has(id)) return
+    this.game.leave(id, false)
+    this.bots.remove(id)
+    this.ghosts.delete(id)
+    this.players.delete(id)
+    this.state.players.delete(id)
+    this.session.forget(id)
   }
 
   /** what the lobby uses of this room */
@@ -703,7 +805,8 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
         if (pd) pd.invDirty = true
       },
       setSpawn: (id: string, at: { x: number; y: number; z: number }) => this.setSpawn(id, at),
-      signs: this.state.signs
+      signs: this.state.signs,
+      counts: this.state.counts
     }
   }
 
@@ -736,7 +839,12 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
       // a full room is locked by Colyseus itself and opens again as players leave)
       lock: on => void this.setPrivate(on),
       blast: (id, amount, x, z, knock, by) => this.session.blastPlayer(id, amount, x, z, knock, by),
-      broadcast: (type, msg) => this.broadcast(type, msg)
+      broadcast: (type, msg) => this.broadcast(type, msg),
+      addBots: n => this.addBots(n),
+      removeBots: () => {
+        for (const id of this.bots?.list() ?? []) this.removeBot(id)
+      },
+      isBot: id => !!this.bots?.has(id)
     }
   }
 
@@ -761,6 +869,8 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
 
   private runTick(dtMs: number) {
     const dt = Math.min(dtMs, 250) / 1000
+    // the bots move and act first (their blows find the players where the last tick left them)
+    this.bots?.tick(dt)
     this.simPlayers.length = 0
     this.state.players.forEach((p, id) => {
       const pd = this.players.get(id)
@@ -881,6 +991,12 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
         other.leave(CLOSE_REPLACED)
         this.game.handOver(other.sessionId, client.sessionId)
       }
+    }
+    // a bot gives its seat to a player before the match starts
+    const g = this.game
+    if (!pd && this.players.size >= this.seats && this.bots?.size && g instanceof BedWarsMatch && (g.phase === 'waiting' || g.phase === 'starting')) {
+      const ids = this.bots.list()
+      this.removeBot(ids[ids.length - 1])
     }
     if (!pd && this.players.size >= this.seats) throw new Error(`room ${this.worldId} is full`)
     if (!pd) {

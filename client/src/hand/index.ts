@@ -27,16 +27,22 @@ import { atlasTexture, tilePixels as atlasTilePixels } from '../voxel/atlas'
 import { ATLAS_TILES } from '../voxel/atlasTiles'
 
 /**
- * The pose, in the hand camera's space (camera at the origin, looking down -z): the shoulder sits
- * below and right of the view, the arm points forwards, left and a little up (dir), turned about
- * its own length by roll. Held items sit at the hand. Tuned to look like the classic block-game arm.
+ * The pose, in the hand camera's space (camera at the origin, looking down -z): the shoulder sits off
+ * the view's lower right corner, the arm points forwards and up (dir) so it rises from the corner at
+ * about 45 degrees with the fist near (0.7, 0.7) of the screen, turned about its own length by roll (its
+ * top and inner side show, the cuff and the hand at its end). Held items sit at the fist. (the user,
+ * 2026-12-20: the arm had been a big flat slab low across the corner, the fist out of sight; laid out
+ * from where the fist and the corner fall on screen, then tuned on screenshots)
  */
 export const HAND_POSE = {
-  shoulder: [0.52, -0.5, -0.22],
-  dir: [-0.38, 0.26, -1],
-  roll: 0.6,
-  scale: 0.8,
-  block: { pos: [0.31, -0.27, -0.76], rot: [0.45, 0.75, 0.12], size: 0.23 },
+  shoulder: [0.355, -0.336, -0.3],
+  dir: [-0.137, 0.532, -1],
+  roll: 1.4,
+  scale: 0.52,
+  /** the arm's thickness to its length (the avatar's arm is a chunky box: a slab when this close) */
+  slim: 0.7,
+  /** a block: on the fist (`at` from the arm's end, a little up and nearer the eye), turned to show three faces */
+  block: { at: [-0.04, 0.08, 0.06], rot: [0.45, 0.75, 0.12], size: 0.14 },
   /**
    * tools, food, ingots...: gripped in the fist. `grip` is the point of the sprite held (a tool's
    * handle end: its lower left), `at` nudges it from the fist (blocks), rot turns it ('YXZ'); `pos` is
@@ -44,7 +50,15 @@ export const HAND_POSE = {
    */
   // turned well round (about 80 degrees) so the tool reaches forward out of the fist and shows its
   // side and depth, like the classic held tool (a face-on sprite looked pasted onto the hand)
-  flat: { pos: [0.27, -0.24, -0.64], rot: [0.15, -1.4, 0.95], size: 0.5, grip: [-0.3, -0.3], at: [0, 0, 0] }
+  flat: { pos: [0.27, -0.24, -0.64], rot: [0.1, -1.0, 0.8], size: 0.38, grip: [-0.3, -0.3], at: [0, 0, 0] },
+  /**
+   * a held right-click, added at full blend: eating brings the hand in towards the mouth (move: x, y, z;
+   * turn about the shoulder: pitch, yaw), bobbing with each bite; drawing a bow pulls it in to the middle
+   * (z: back as it draws; roll tips the bow upright)
+   */
+  // (the food beside the crosshair, not over it; the bow just right of it)
+  eat: { x: -0.08, y: -0.02, z: 0.02, pitch: 0.05, yaw: 0.3 },
+  bow: { x: -0.08, y: 0, z: 0, draw: 0.04, yaw: 0.3, roll: -0.1 }
 }
 /** items that face forward instead (a shield, a bow): seen edge-on they are a thin line */
 const FLAT_ROT: Record<string, [number, number, number]> = { shield: [-0.3, -0.75, 0.8], bow: [-0.15, -0.95, 0.65] }
@@ -204,12 +218,12 @@ export default class FirstPersonHand {
     const dir = TMP_V.fromArray(P.dir).normalize()
     this.armHolder.quaternion.setFromUnitVectors(DOWN, dir)
     this.armHolder.quaternion.premultiply(TMP_Q.setFromAxisAngle(dir, P.roll))
-    // (a phone held upright: smaller still, the hand and block filled a third of the narrow view)
-    if (this.arm) this.arm.scale.setScalar(P.scale * (0.5 + 0.5 * fit))
+    if (this.arm) this.sizeArm(this.arm)
     const it = this.item?.flat ? P.flat : P.block
+    // the fist: the end of the arm (its direction * its length, from the shoulder)
+    const len = this.armLen * (this.arm?.scale.y ?? P.scale)
     if (this.item?.flat) {
-      // in the fist: the end of the arm (shoulder + its direction * its length), the sprite's grip point there
-      const len = this.armLen * (this.arm?.scale.y ?? P.scale)
+      // in the fist: the sprite's grip point there
       this.itemHolder.position.copy(dir).multiplyScalar(len * 0.97)
       this.itemHolder.position.x += P.flat.at[0]
       this.itemHolder.position.y += P.flat.at[1]
@@ -217,11 +231,12 @@ export default class FirstPersonHand {
       const grip = (this.heldId && FLAT_GRIP[this.heldId]) || (this.item.stem ? STEM_GRIP : P.flat.grip)
       this.item.mesh.position.set(-grip[0] * FLAT_SIZE, -grip[1] * FLAT_SIZE, 0)
     } else {
-      this.itemHolder.position.fromArray(it.pos)
-      this.itemHolder.position.x *= fit
-      this.itemHolder.position.y += (1 - fit) * 0.14
-      // relative to the shoulder pivot
-      this.itemHolder.position.sub(this.pivot.position)
+      // on the fist
+      const k = 0.5 + 0.5 * fit
+      this.itemHolder.position.copy(dir).multiplyScalar(len)
+      this.itemHolder.position.x += P.block.at[0] * k
+      this.itemHolder.position.y += P.block.at[1] * k
+      this.itemHolder.position.z += P.block.at[2] * k
       if (this.item) this.item.mesh.position.set(0, 0, 0)
     }
     const own = this.item?.flat && this.heldId ? (FLAT_ROT[this.heldId] ?? (this.item.stem ? STEM_ROT : undefined)) : undefined
@@ -309,13 +324,19 @@ export default class FirstPersonHand {
     return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }))
   }
 
+  /** the arm's size: the pose's (smaller on a phone held upright: the hand and block filled a third of the narrow view), slimmer across */
+  private sizeArm(mesh: THREE.Mesh) {
+    const s = this.pose.scale * (0.5 + 0.5 * this.fit)
+    mesh.scale.set(s * this.pose.slim, s, s * this.pose.slim)
+  }
+
   private setArm(mesh: THREE.Mesh, fromAvatar: boolean) {
     if (this.arm) {
       this.armHolder.remove(this.arm)
       this.arm.geometry.dispose()
       if (!this.armFromAvatar) (this.arm.material as THREE.Material).dispose()
     }
-    mesh.scale.setScalar(this.pose.scale * (0.6 + 0.4 * this.fit))
+    this.sizeArm(mesh)
     mesh.frustumCulled = false
     // its length (it hangs from the shoulder down -y): the fist is at its end
     mesh.geometry.computeBoundingBox()
@@ -704,21 +725,23 @@ export default class FirstPersonHand {
       const k = this.useKind
       if (k === 'eat') {
         // to the mouth, bobbing with each bite
+        const E = this.pose.eat
         const chew = Math.abs(Math.sin(s.useTime * 15)) * 0.03 * u
-        r.x -= 0.14 * u
-        r.y += 0.05 * u + chew
-        r.z += 0.015 * u
-        this.pivot.rotation.x += 0.3 * u
-        this.pivot.rotation.y += 0.4 * u
+        r.x += E.x * u
+        r.y += E.y * u + chew
+        r.z += E.z * u
+        this.pivot.rotation.x += E.pitch * u
+        this.pivot.rotation.y += E.yaw * u
       } else if (k === 'bow') {
         // pulled in towards the middle and back a little; trembling at full draw
+        const B = this.pose.bow
         const d = s.draw
         const shake = d >= 1 ? Math.sin(s.useTime * 57) * 0.004 : 0
-        r.x -= 0.11 * u - shake
-        r.y += 0.045 * u + shake * 0.6
-        r.z += (0.01 + d * 0.04) * u
-        this.pivot.rotation.y += 0.35 * u
-        this.pivot.rotation.z -= 0.22 * u
+        r.x += B.x * u + shake
+        r.y += B.y * u + shake * 0.6
+        r.z += (B.z + d * B.draw) * u
+        this.pivot.rotation.y += B.yaw * u
+        this.pivot.rotation.z += B.roll * u
       }
     }
   }

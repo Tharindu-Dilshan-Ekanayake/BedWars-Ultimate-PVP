@@ -1,14 +1,14 @@
 /**
  * The lobby room's game (sim/lobby.ts has the island and its portals): players walk round, chat and
- * walk into a portal, which their browser turns into a join of that match type's room. Nothing is broken,
- * built, bought or hurt here. Every few seconds the signs before the portals are written again with how
- * many play each match type on this server and how many wait for one (the room state's signs: every
- * browser in the lobby draws them).
+ * walk into a portal (or pick a match type in the lobby menu), which their browser turns into a join of
+ * that match type's room. Nothing is broken, built, bought or hurt here. Every few seconds the signs before
+ * the portals are written again with how many play each match type on this server and how many wait for
+ * one, and the menu's counts with them (the room state's signs and counts: every browser in the lobby gets them).
  */
 import { matchMaker } from 'colyseus'
 import type Inventory from '../sim/inventory.ts'
 import { LOBBY_SPAWN, portalSignKey } from '../sim/lobby.ts'
-import { MODES } from '../sim/modes.ts'
+import { LOBBY_ROOM, MODES } from '../sim/modes.ts'
 import { packSign } from '../sim/signs.ts'
 import type { RoomGame, Spot } from './game.ts'
 
@@ -17,8 +17,9 @@ export type LobbyHost = {
   inv(id: string): Inventory | null
   invChanged(id: string): void
   setSpawn(id: string, at: Spot): void
-  /** the room state's signs ("x,y,z" -> packed lines) */
+  /** the room state's signs ("x,y,z" -> packed lines) and the menu's counts (a match type's id, or 'lobby' -> players) */
   signs: { get(key: string): string | undefined; set(key: string, value: string): unknown }
+  counts: { get(key: string): number | undefined; set(key: string, value: number): unknown }
 }
 
 /** the signs' counts are asked for this often (s) */
@@ -74,7 +75,19 @@ export class LobbyGame implements RoomGame {
       const text = packSign([mode.name, `4 teams of ${mode.team}`, `${playing} playing`, `${waiting} waiting`])
       const key = portalSignKey(i)
       if (this.host.signs.get(key) !== text) this.host.signs.set(key, text)
+      this.count(mode.id, playing + waiting)
     }
+    try {
+      let inLobbies = 0
+      for (const r of await matchMaker.query({ name: LOBBY_ROOM })) inLobbies += r.clients
+      this.count('lobby', inLobbies)
+    } catch {
+      // (as above)
+    }
+  }
+  private count(key: string, n: number) {
+    const v = Math.min(65535, n)
+    if (this.host.counts.get(key) !== v) this.host.counts.set(key, v)
   }
 
   buy() {}

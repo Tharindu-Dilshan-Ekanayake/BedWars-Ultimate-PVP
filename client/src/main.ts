@@ -553,7 +553,7 @@ let lastTick = 0
 
   const b = control.body
   const screenOpen = ui.anyScreenOpen()
-  handState.visible = ui.playing && !control.survival.dead && !screenOpen
+  handState.visible = ui.playing && !control.survival.dead && !screenOpen && !ui.menuView
   handState.heldId = control.inventory.held?.id ?? null
   handState.mining = control.mining
   handState.speed = Math.hypot(b.vx, b.vz)
@@ -580,7 +580,6 @@ let lastTick = 0
   // the hand is drawn in the same pass, last (one render call a frame)
   hand.prepare()
   if (!idleTitle) renderer.render(scene, camera)
-  if (ui.playing) network.remotePlayers.drawn(renderer.info.render.calls, renderer.info.render.triangles)
   guardTriangles(delta)
   // the world-entering screen: away once the land round the player is drawn (counted in drawn frames)
   ui.enterScreen.update()

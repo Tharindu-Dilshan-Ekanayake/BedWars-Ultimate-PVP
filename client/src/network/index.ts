@@ -142,6 +142,8 @@ export default class Network {
   /** someone else came into the room (a bloop: audio/effects.ts) */
   onJoined?: () => void
 
+  /** the lobby menu's Join: the server's answer to 'find_room', by code */
+  private findWaiters = new Map<string, (found: boolean) => void>()
   /** chest_open requests waiting for the server's answer, by chest key */
   private chestWaiters = new Map<string, (slots: unknown[] | null) => void>()
   private welcomeWaiter: ((w: Welcome) => void) | null = null
@@ -232,12 +234,7 @@ export default class Network {
     if (!HOSTING_ID) {
       return new (await colyseusClient())(localServerUrl()).joinById(roomId, options)
     }
-    const { playUrl } = getBloxityEnv()
-    const res = await fetch(`${playUrl}/v1/dir/${encodeURIComponent(HOSTING_ID)}/list`)
-    if (!res.ok) throw new Error(`room directory ${res.status}`)
-    const data = await res.json()
-    const rooms: { id?: string; roomId?: string; joinUrl?: string }[] = data?.rooms ?? data ?? []
-    const entry = rooms.find(r => r.id === roomId || r.roomId === roomId)
+    const entry = await this.directoryEntry(roomId)
     if (!entry?.joinUrl) throw new Error('room not listed')
     this.relayRoomId = entry.joinUrl.split('/').pop() || ''
     const room = await new (await colyseusClient())(entry.joinUrl).joinById(roomId, options)
@@ -245,11 +242,64 @@ export default class Network {
     return room
   }
 
+  /** Boxity's room directory: where the room with this id is (the rooms still open to come in, every server's) */
+  private async directoryEntry(roomId: string) {
+    const { playUrl } = getBloxityEnv()
+    const res = await fetch(`${playUrl}/v1/dir/${encodeURIComponent(HOSTING_ID)}/list`)
+    if (!res.ok) throw new Error(`room directory ${res.status}`)
+    const data = await res.json()
+    const rooms: { id?: string; roomId?: string; joinUrl?: string }[] = data?.rooms ?? data ?? []
+    return rooms.find(r => r.id === roomId || r.roomId === roomId) ?? null
+  }
+
   /**
-   * Join a room of kind `roomName` (the lobby, or a match type's: sim/modes.ts) and return its seed,
-   * generation and the server's welcome. The page's ?roomId= wins on its first join (any kind of room).
+   * Is there a room with this code (sim/modes.ts cleanRoomCode) that takes one more? This server first (the
+   * room the player is in asks its matchmaker), then, on the platform, Boxity's room directory (the
+   * rooms of every server still open to come in).
    */
-  join = async (roomName = LOBBY_ROOM): Promise<WorldSnapshot> => {
+  async findRoom(code: string): Promise<boolean> {
+    const room = this.room
+    if (room) {
+      const here = await new Promise<boolean>(resolve => {
+        const t = setTimeout(() => {
+          this.findWaiters.delete(code)
+          resolve(false)
+        }, 3000)
+        this.findWaiters.set(code, ok => {
+          clearTimeout(t)
+          resolve(ok)
+        })
+        room.send('find_room', { code })
+      })
+      if (here) return true
+    }
+    if (!HOSTING_ID) return false
+    try {
+      return !!(await this.directoryEntry(code))?.joinUrl
+    } catch {
+      return false
+    }
+  }
+
+  /** a room by its code: on the server the player is on, else wherever Boxity's directory lists it */
+  private async joinCode(code: string, options: ReturnType<Network['joinOptions']>) {
+    if (!HOSTING_ID) return new (await colyseusClient())(localServerUrl()).joinById(code, options)
+    if (this.endpoint)
+      try {
+        return await new (await colyseusClient())(this.endpoint).joinById(code, options)
+      } catch {
+        // (not on this server: the directory says where)
+      }
+    return this.joinByRoomId(code, options)
+  }
+
+  /**
+   * Join a room of kind `roomName` (the lobby, or a match type's: sim/modes.ts), or the room with a code
+   * ({ code }), and return its seed, generation and the server's welcome. The page's ?roomId= wins on its
+   * first join (any kind of room).
+   */
+  join = async (target: string | { code: string } = LOBBY_ROOM): Promise<WorldSnapshot> => {
+    const roomName = typeof target === 'string' ? target : LOBBY_ROOM
     // the matchmaker and the player's identity are the SDK's: it may still be on its way (the menu waits
     // for it 1.5 s at most, main.ts)
     await boxity.ready
@@ -268,6 +318,7 @@ export default class Network {
         console.warn('[multiplayer] ?roomId= join failed, falling back to matchmaking', e)
       }
     }
+    if (!room && typeof target !== 'string') room = await this.joinCode(target.code, options)
     room ??= HOSTING_ID ? await this.joinViaMatchmaker(options, roomName) : await new (await colyseusClient())(localServerUrl()).joinOrCreate(roomName, options)
 
     const welcome = this.waitWelcome()
@@ -330,6 +381,12 @@ export default class Network {
       } else this.onChest?.(m.key, m.slots)
     })
     room.onMessage('welcome', (w: Welcome) => this.welcomeWaiter?.(w))
+    room.onMessage('room_found', (m: { code?: string; ok?: boolean }) => {
+      const waiter = m?.code ? this.findWaiters.get(m.code) : undefined
+      if (!waiter || !m.code) return
+      this.findWaiters.delete(m.code)
+      waiter(!!m.ok)
+    })
     this.onAttach?.()
     this.heardTime = room.state.time ?? 0
     this.clock.reset(this.heardTime, performance.now())

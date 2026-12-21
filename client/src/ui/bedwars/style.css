@@ -32,13 +32,20 @@
   pointer-events: auto;
   cursor: pointer;
 }
+/* the game's name in blocks (index.html .ls-logo, its glow kept over the board: isolation), the type under it */
 .bw-board-title {
-  text-align: center;
-  font-size: 1.05rem;
-  letter-spacing: 2px;
-  color: #ffd23c;
-  margin-bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 7px;
+  isolation: isolate;
 }
+.bw-board-title .ls-logo svg { width: 150px; }
+.bw-board-title .ls-logo::before { inset: -25% -6%; }
+.bw-board .bw-board-mode { font-size: 0.72rem; letter-spacing: 2px; color: #fff3dc; }
+.bw-board .bw-board-mode span { margin: 0 5px; }
+.bw-board .bw-board-mode i { width: 7px; height: 7px; }
 .bw-board-phase {
   text-align: center;
   font-size: 0.82rem;
@@ -242,8 +249,15 @@
 /* BedWars: no hunger bar (it never runs down), no Build Ground bar */
 body.bedwars .hud .hunger { display: none !important; }
 
+/* phones: the touch row (chat, bag, menu: style.css .tc-top, 46 px buttons 8 px apart, scaled by --tc) has the
+   top right corner, so the column keeps left of it (held sideways) or under it (held upright, the row lower) */
+body.mobile .bw-side { right: calc(var(--safe-r, 0px) + 20px + 154px * var(--tc, 1)); top: calc(10px + var(--safe-t, 0px)); }
+body.mobile.portrait .bw-side { right: calc(10px + var(--safe-r, 0px)); top: calc(64px + var(--safe-t, 0px) + 46px * var(--tc, 1)); }
 body.mobile .bw-board { width: 150px; padding: 5px 7px 6px; }
-body.mobile .bw-board-title { font-size: 0.85rem; }
+body.mobile .bw-board-title { gap: 3px; margin-bottom: 5px; }
+body.mobile .bw-board-title .ls-logo svg { width: 118px; }
+body.mobile .bw-board .bw-board-mode { font-size: 0.62rem; letter-spacing: 1px; }
+body.mobile .bw-board .bw-board-mode i { width: 6px; height: 6px; }
 body.mobile .bw-team, body.mobile .bw-board-phase { font-size: 0.72rem; }
 body.mobile .bw-board-hint { display: none; }
 body.mobile .bw-feed { width: 190px; }

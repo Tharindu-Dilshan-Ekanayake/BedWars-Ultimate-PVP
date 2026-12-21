@@ -87,6 +87,10 @@ const CENTER = new THREE.Vector2(0, 0)
 /** the view turned to a yaw (face; reused, no allocation) */
 const turnEuler = new THREE.Euler(0, 0, 0, 'YXZ')
 const look = new THREE.Vector3()
+/** the cell the bridge assist found (bridgeCell) */
+const bridge = { x: 0, y: 0, z: 0 }
+/** how far ahead of where the player stands the bridge assist looks for the end of the bridge (blocks) */
+const BRIDGE_AHEAD = 3
 
 export type BlockAction = (x: number, y: number, z: number, id: number, tool: string | null) => void
 
@@ -653,7 +657,6 @@ export default class Control {
       if (this.survival.wantsFood(!!ITEM_REGISTRY.get(def.id)?.effects?.length)) this.beginUse('eat')
       return
     }
-    if (!t.valid) return
     // a hand with no use here (a pickaxe, a sword, nothing): the off-hand block is placed instead
     let place = placingBlock ? def : null
     if (!place) {
@@ -663,17 +666,24 @@ export default class Control {
     if (!place) return
 
     let id = ITEM_TO_BLOCK.get(place.id)!
-    const x = t.x + t.nx
-    const y = t.y + t.ny
-    const z = t.z + t.nz
+    let x = t.x + t.nx
+    let y = t.y + t.ny
+    let z = t.z + t.nz
     // a ladder goes on the side of the block clicked
     if (place.id === 'ladder') {
-      if (t.ny !== 0) return
+      if (!t.valid || t.ny !== 0) return
       id = B.ladder_n + DIRS.findIndex(([dx, dz]) => dx === -t.nx && dz === -t.nz)
     }
-    if (!REPLACEABLE[get(x, y, z)] || !canStand(id, x, y, z, get)) return
-    // never place a solid block inside a player
-    if (SOLID[id] && this.blockOverlapsPlayer(x, y, z)) return
+    // never a solid block inside a player
+    const ok = t.valid && REPLACEABLE[get(x, y, z)] && canStand(id, x, y, z, get) && !(SOLID[id] && this.blockOverlapsPlayer(x, y, z))
+    if (!ok) {
+      // the bridge assist: in front, at the level under the feet (looking over the void, or down at the block underfoot)
+      if (place.id === 'ladder' || !this.bridgeWanted() || !this.bridgeCell(id)) return
+      x = bridge.x
+      y = bridge.y
+      z = bridge.z
+      if (!canStand(id, x, y, z, get) || this.blockOverlapsPlayer(x, y, z)) return
+    }
     // BedWars: blocks go in the build area
     if (this.mayPlaceAt && !this.mayPlaceAt(x, y, z)) return
     // the world uses up the held block (server-side)
@@ -784,7 +794,66 @@ export default class Control {
     } else {
       t.valid = false
     }
-    this.highlight.set(t.x, t.y, t.z, t.valid && (isMobile || !!document.pointerLockElement))
+    const shown = isMobile || !!document.pointerLockElement
+    // the bridge assist: the cell the held block would go in (outlined in the air)
+    const held = this.active && shown ? this.placeableHeld() : 0
+    if (held && this.bridgeWanted() && this.bridgeCell(held)) this.highlight.ghost(bridge.x, bridge.y, bridge.z)
+    else this.highlight.set(t.x, t.y, t.z, t.valid && shown)
+  }
+
+  /** the block the held item (or, with no use in hand, the off-hand item) places; 0: none */
+  private placeableHeld() {
+    const id = ITEM_TO_BLOCK.get(this.inventory.held?.id ?? '') ?? ITEM_TO_BLOCK.get(this.inventory.offhand?.id ?? '')
+    return id ?? 0
+  }
+
+  /**
+   * Does the bridge assist take over? Nothing under the crosshair (looking out over the void), or the
+   * top of the block the player stands on (a block on it would go into the player)
+   */
+  private bridgeWanted() {
+    const t = this.target
+    if (!t.valid) return true
+    const b = this.body
+    return t.ny === 1 && t.y + 1 <= b.y + 0.01 && t.y + 2 > b.y && Math.abs(t.x + 0.5 - b.x) < 0.5 + PLAYER_HALF_WIDTH && Math.abs(t.z + 0.5 - b.z) < 0.5 + PLAYER_HALF_WIDTH
+  }
+
+  /**
+   * Bridge assist (the user, 2026-12-20: building a bridge one block in front was too hard): holding a
+   * full block, looking out over the void or down at the block underfoot, the block goes at the level
+   * under the feet, in front: the first empty cell from where the player stands on in the way they look
+   * (along the nearer axis, at most BRIDGE_AHEAD on), against the bridge's last block. Under the player
+   * when they stand out over the edge. Holding Use (or the touch Use button) while walking lays a bridge
+   * ahead. Nothing in the void (no block to build against), nothing looking up. A few block lookups, no
+   * allocation (every frame for the outline). Found: in `bridge`.
+   */
+  private bridgeCell(id: number) {
+    if (!SOLID[id] || id === B.tnt || this.player.mode === Mode.flying || this.survival.dead) return false
+    this.camera.getWorldDirection(look)
+    if (look.y > 0.35) return false
+    const b = this.body
+    const y = Math.floor(b.y + 0.01) - 1
+    let sx = 0
+    let sz = 0
+    if (Math.abs(look.x) >= Math.abs(look.z)) sx = look.x > 0 ? 1 : -1
+    else sz = look.z > 0 ? 1 : -1
+    const bx = Math.floor(b.x)
+    const bz = Math.floor(b.z)
+    const get = this.terrain
+    for (let i = 0; i <= BRIDGE_AHEAD; i++) {
+      const x = bx + sx * i
+      const z = bz + sz * i
+      const here = get.getBlock(x, y, z)
+      if (SOLID[here]) continue
+      if (!REPLACEABLE[here]) return false
+      // (under the player: against any block beside it; further on: against the one before it)
+      if (i === 0 && !SOLID[get.getBlock(x + 1, y, z)] && !SOLID[get.getBlock(x - 1, y, z)] && !SOLID[get.getBlock(x, y, z + 1)] && !SOLID[get.getBlock(x, y, z - 1)] && !SOLID[get.getBlock(x, y - 1, z)]) return false
+      bridge.x = x
+      bridge.y = y
+      bridge.z = z
+      return true
+    }
+    return false
   }
 
   private updateMining(dt: number) {

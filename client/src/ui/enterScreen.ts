@@ -3,14 +3,15 @@
  * while the land came in round them chunk by chunk; now this covers the wait until the land round the
  * player is drawn (VoxelTerrain.landAround: made, meshed and in its region's meshes), then fades out.
  *
- * The boot screen's look (index.html): the sunset sky, the fort that builds up as the land comes in
- * (its rules are in index.html's style, kept with the page), the bar, with the world's name over it and
- * a tip at the bottom. It also covers a long jump (a respawn far away, an
- * Ember Gate, another island) when the land there is not drawn yet. Meanwhile the player waits on
- * their block (Control.held) and region uploads are not held back (VoxelTerrain.loading).
+ * The boot screen's look (ui/loadScene.ts): the night over the void, the islands and the bridge that is
+ * built across as the land comes in, the world's name under the game's, and a tip at the bottom. It also
+ * covers a long jump (a respawn far away, an Ember Gate, another island) when the land there is not
+ * drawn yet. Meanwhile the player waits on their block (Control.held) and region uploads are not held
+ * back (VoxelTerrain.loading).
  */
 import type Control from '../control'
 import type VoxelTerrain from '../voxel'
+import { LOAD_LOGO, LOAD_SCENE, LOAD_SKY, loadTag, loadTips } from './loadScene'
 
 /** the chunks drawn round the player before the screen goes: out to this many (or the view distance) */
 const NEAR = 3
@@ -27,48 +28,34 @@ const MAX_MS = 15000
 const NEVER_MS = 30000
 /** the fade out (ms; style.css .enter-screen) */
 const FADE_MS = 350
-
-const TIPS = [
-  'Tip: protect your bed: while it stands, you come back after every death',
-  'Tip: iron and gold pile up at your island\'s generator; diamonds on the side islands, jade in the middle',
-  'Tip: buy blocks, weapons and armour at your island\'s shop stand',
-  'Tip: team upgrades cost diamonds and help everyone on your team',
-  'Tip: cover your bed in wool, then glass or obsidian: blasts do not break glass or obsidian',
-  'Tip: a Bridge Egg lays a wool bridge, a Pop-up Tower builds a tower round you',
-  'Tip: lit TNT can be broken in time to put it out',
-  'Tip: start a chat line with ! to talk to your team only',
-  'Tip: a knockback stick throws enemies off the edge',
-  'Tip: hold Tab (on a phone: tap the board) to see everyone\'s kills and beds'
-]
+/** the line under the name when the world has none of its own (index.html's) */
+const TAG = 'Protect your bed · Break theirs'
 
 export default class EnterScreen {
   constructor(terrain: VoxelTerrain, control: Control) {
     this.terrain = terrain
     this.control = control
     const el = document.createElement('div')
-    el.className = 'enter-screen hidden'
+    el.className = 'enter-screen ls hidden'
     el.setAttribute('aria-live', 'polite')
     el.innerHTML =
-      '<div class="es-stars"></div><div class="es-hills"></div>' +
-      '<div class="es-title"></div>' +
-      '<div class="fort" aria-hidden="true"><div class="ghost"></div><div class="rise"><div class="stone"></div><i class="slit l"></i><i class="slit r"></i><i class="gate"></i></div><i class="flag l"></i><i class="flag r"></i><i class="drop"></i></div>' +
-      '<div class="es-bar"><div></div></div>' +
-      '<div class="es-info"><span class="es-step"></span><span class="es-pct"></span></div>' +
-      '<div class="es-tip"></div>'
+      LOAD_SKY +
+      '<div class="ls-head">' + LOAD_LOGO + loadTag(TAG) + '</div>' +
+      LOAD_SCENE +
+      '<div class="ls-info"><span class="step"></span><span class="pct"></span></div>' +
+      '<div class="ls-tip"><b>TIP</b><span></span></div>'
     document.body.appendChild(el)
     this.el = el
-    this.titleEl = el.querySelector('.es-title') as HTMLElement
-    this.barEl = el.querySelector('.es-bar > div') as HTMLElement
-    this.stepEl = el.querySelector('.es-step') as HTMLElement
-    this.pctEl = el.querySelector('.es-pct') as HTMLElement
-    this.tipEl = el.querySelector('.es-tip') as HTMLElement
+    this.titleEl = el.querySelector('.ls-tag span') as HTMLElement
+    this.stepEl = el.querySelector('.ls-info .step') as HTMLElement
+    this.pctEl = el.querySelector('.ls-info .pct') as HTMLElement
+    this.tipEl = el.querySelector('.ls-tip span') as HTMLElement
   }
 
   private terrain: VoxelTerrain
   private control: Control
   private el: HTMLElement
   private titleEl: HTMLElement
-  private barEl: HTMLElement
   private stepEl: HTMLElement
   private pctEl: HTMLElement
   private tipEl: HTMLElement
@@ -93,8 +80,9 @@ export default class EnterScreen {
   }
 
   /**
-   * Up at once, the bar empty (title: the world's name): as a world is chosen, before the heavy part of
-   * starting it (so the screen shows at the tap, not after it). Already up: the same tip stays.
+   * Up at once, the bridge not begun (title: the world's name, shown under the game's: "BedWars · Solo"
+   * shows Solo): as a world is chosen, before the heavy part of starting it (so the screen shows at the
+   * tap, not after it). Already up: the same tip stays.
    */
   show(title: string) {
     if (this.goneTimer) clearTimeout(this.goneTimer)
@@ -108,9 +96,12 @@ export default class EnterScreen {
     this.pctShown = -1
     this.stepShown = ''
     this.readyFrames = 0
-    this.titleEl.textContent = title
-    this.titleEl.classList.toggle('hidden', !title)
-    if (!again) this.tipEl.textContent = TIPS[Math.floor(Math.random() * TIPS.length)]
+    this.titleEl.textContent = title.replace(/^BedWars( · )?/, '') || TAG
+    if (!again) {
+      const tips = loadTips()
+      this.tipEl.textContent = tips[Math.floor(Math.random() * tips.length)] ?? ''
+      ;(this.tipEl.parentElement as HTMLElement).classList.toggle('hidden', !tips.length)
+    }
     this.paint(0, 'Shaping the land')
     this.el.classList.remove('hidden', 'gone')
     this.control.held = true
@@ -161,12 +152,11 @@ export default class EnterScreen {
     this.paint(this.shown, s.near ? 'Building around you' : 'Shaping the land')
   }
 
-  /** the bar, percent and step (the page only when they change) */
+  /** the bridge, percent and step (the page only when they change) */
   private paint(part: number, step: string) {
     const pct = Math.floor(part * 100)
     if (pct !== this.pctShown) {
       this.pctShown = pct
-      this.barEl.style.width = `${pct}%`
       this.el.style.setProperty('--p', `${Math.max(4, pct)}%`)
       this.pctEl.textContent = `${pct}%`
     }
@@ -176,7 +166,7 @@ export default class EnterScreen {
     }
   }
 
-  /** the land is in: full bar, the player goes free, the screen fades */
+  /** the land is in: the bridge built, the player goes free, the screen fades */
   private finish() {
     this.fading = true
     this.paint(1, 'Ready!')

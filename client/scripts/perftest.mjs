@@ -9,7 +9,7 @@
  *
  * The page opens in the lobby by itself, as the game does: the lobby is measured (its island, the four
  * portals' veils and names), then the player walks into the Doubles portal and the page joins a match (the
- * portal's way in, end to end); alone, the match waits. Views: the lobby; the glass waiting room;
+ * portal's way in, end to end); alone, the match waits (no bots: BW_BOTS=0). Views: the lobby; the glass waiting room;
  * the whole map from above (four islands, the diamond islands, the middle) as made; a team's island looking
  * across; a late match (bridges to the middle and between islands, every bed under three layers of blocks,
  * pop-up towers, sky bases and scattered wool) from above by day and from an island at night; a 20 x 20
@@ -80,7 +80,7 @@ process.on('SIGINT', () => process.exit(130))
 const DATA = mkdtempSync(join(tmpdir(), 'minebuild-perftest-'))
 process.on('exit', () => rmSync(DATA, { recursive: true, force: true }))
 const PORT = await freePort()
-procs.push(spawn(process.execPath, [serverEntry], { cwd: SERVER_DIR, env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, MONGODB_URI: '' }, stdio: 'ignore' }))
+procs.push(spawn(process.execPath, [serverEntry], { cwd: SERVER_DIR, env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, MONGODB_URI: '', BW_BOTS: '0' }, stdio: 'ignore' }))
 const VITE = await freePort()
 procs.push(spawn(process.execPath, [join(CLIENT_DIR, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', String(VITE), '--strictPort', '--host', '127.0.0.1'], { cwd: CLIENT_DIR, stdio: 'ignore' }))
 await waitHttp(`http://127.0.0.1:${PORT}/health`, 30_000)

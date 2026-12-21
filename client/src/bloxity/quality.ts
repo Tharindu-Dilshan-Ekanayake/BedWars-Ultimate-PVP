@@ -11,7 +11,6 @@
  * Every visual feature asks this store before rendering.
  */
 import { isMobile } from '../utils'
-import { AVATAR_SEATS as ROOM_SEATS } from '../../../server/src/sim/modes.ts'
 
 export type Quality = 'LOW' | 'MEDIUM' | 'HIGH'
 
@@ -37,15 +36,6 @@ export type QualityPreset = {
    * ring lies inside the fog anyway and was a quarter of all terrain triangles on a phone
    */
   meshMargin: number
-  /**
-   * how many nearby players get a fully dressed Boxity avatar (rest: boxes). Each avatar shares one
-   * skeleton between its body parts (6 used to upload their bones every frame). Build Ground seats 8: LOW
-   * and MEDIUM dress all the others too ("everyone with their real avatar, even on low graphics",
-   * 2026-12-16; never boxes, the user again, 2026-12-16), the far ones posed every 4th frame
-   * (remotePlayers.ts ANIMATE_FAR); a phone that cannot keep up poses them all every 4th frame for a
-   * while (avatarsSlow)
-   */
-  dressedAvatars: number
   /** grass, flowers, saplings and crops are drawn this far (blocks): see-through plants cost a weak GPU most */
   plantDistance: number
   /**
@@ -55,20 +45,20 @@ export type QualityPreset = {
   grass: boolean
   /** flowers as small 3D models (stem, leaves, petals): MEDIUM and HIGH; LOW keeps the flat pictures */
   flowers3d: boolean
-  /** beyond this distance (blocks) remote players are plain boxes */
-  avatarDistance: number
   /**
    * terrain regions (2 x 2 chunks) re-merged per frame at most. LOW: 1 - with players building nearby
    * the merges came in bursts that made long frames on a phone-speed CPU (load test, content phase
    * 7); spread out, the edits to one region also merge once
    */
   regionRebuilds: number
+  /** the sky's sea of clouds under the islands in two layers (sky/index.ts: one texture read a pixel on LOW, two above it) */
+  seaDetail: boolean
 }
 
 const PRESETS: Record<Quality, QualityPreset> = {
-  LOW: { name: 'LOW', dpr: 1, renderDistance: 4, lodChunks: 3, meshMargin: 0.15, dressedAvatars: ROOM_SEATS - 1, plantDistance: 24, grass: false, flowers3d: false, avatarDistance: 16, regionRebuilds: 1 },
-  MEDIUM: { name: 'MEDIUM', dpr: 1.5, renderDistance: 6, lodChunks: 4, meshMargin: 0.5, dressedAvatars: ROOM_SEATS - 1, plantDistance: 40, grass: false, flowers3d: true, avatarDistance: 28, regionRebuilds: 3 },
-  HIGH: { name: 'HIGH', dpr: 2, renderDistance: 8, lodChunks: 6, meshMargin: 0.5, dressedAvatars: 10, plantDistance: 64, grass: true, flowers3d: true, avatarDistance: 40, regionRebuilds: 8 }
+  LOW: { name: 'LOW', dpr: 1, renderDistance: 4, lodChunks: 3, meshMargin: 0.15, plantDistance: 24, grass: false, flowers3d: false, regionRebuilds: 1, seaDetail: false },
+  MEDIUM: { name: 'MEDIUM', dpr: 1.5, renderDistance: 6, lodChunks: 4, meshMargin: 0.5, plantDistance: 40, grass: false, flowers3d: true, regionRebuilds: 3, seaDetail: true },
+  HIGH: { name: 'HIGH', dpr: 2, renderDistance: 8, lodChunks: 6, meshMargin: 0.5, plantDistance: 64, grass: true, flowers3d: true, regionRebuilds: 8, seaDetail: true }
 }
 
 /** what the graphics chip is like, from its name (a short-lived WebGL context; 'unknown' if hidden) */
@@ -198,9 +188,6 @@ class QualityStore {
   fps = 60
   /** LOW: the other players' avatars are posed sparingly until this time (ms): the phone had no frame time to spare */
   private avatarsSlowUntil = 0
-
-  /** dressed avatars allowed (the preset's; the room's players keep their real avatars: never boxes for being slow) */
-  dressedNow = (_now: number) => this.current.dressedAvatars
 
   /**
    * A phone (LOW) below 48 fps poses every other player only every 4th frame (near ones too) for at least

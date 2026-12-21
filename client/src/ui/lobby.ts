@@ -51,8 +51,8 @@ export default class LobbyDecor {
       col.set(top, (i * 4 + 2) * 3)
       col.set(top, (i * 4 + 3) * 3)
       index.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3)
-      // the type's name over the portal, in its colour
-      labels.set(i, mode.name, mode.css, x, y1 + 2.6, z)
+      // the type's name over the portal (over its keystone), in its colour
+      labels.set(i, mode.name, mode.css, x, y1 + 4.4, z)
     })
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))

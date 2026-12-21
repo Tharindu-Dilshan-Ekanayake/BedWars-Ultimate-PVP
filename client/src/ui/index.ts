@@ -25,7 +25,6 @@ import GameWorld from '../world'
 import { boxity, type SettingKey } from '../bloxity'
 import { DEFAULT_GRAPHICS, quality, qualityFromSetting } from '../bloxity/quality'
 import {
-  BW_VIEW,
   BW_VIEW_CHUNKS,
   CURRENCIES,
   CURRENCY_CSS,
@@ -47,17 +46,35 @@ import {
   teamDef,
   upgradePrice
 } from '../../../server/src/sim/bedwars.ts'
-import { LOBBY_SPAWN, LOBBY_VIEW, LOBBY_VIEW_CHUNKS, LOBBY_VOID_Y, lobbyPortalAt } from '../../../server/src/sim/lobby.ts'
+import { LOBBY_SPAWN, LOBBY_VIEW_CHUNKS, LOBBY_VOID_Y, LOBBY_Y, lobbyPortalAt } from '../../../server/src/sim/lobby.ts'
 import { LOBBY_ROOM, MODES, modeById, type ModeDef } from '../../../server/src/sim/modes.ts'
 import LobbyDecor from './lobby'
+import ModeMenu from './modeMenu'
 import { GEN_LOBBY } from '../../../server/src/sim/gens.ts'
 import type BedWarsHud from './bedwars'
 import type { BwHost, BwSoundKind } from './bedwars'
 import type { EffectName } from '../audio/effects'
 import { bootDone, bootStep } from '../boot'
+import { LOAD_LOGO, LOAD_SCENE, LOAD_SKY } from './loadScene'
 import type { InvOp } from '../inventory'
 
 type Spawn = { x: number; y: number; z: number }
+/** the camera's turn when the lobby menu opens (it turns on from there) */
+const _menuEuler = new THREE.Euler(0, 0, 0, 'YXZ')
+/**
+ * The lobby menu's camera: out over the void, circling the island (this far from its middle, this high over
+ * its top, this fast: radians a second), looking at the monument (this high)
+ */
+const MENU_ORBIT = 36
+const MENU_RISE = 12
+const MENU_TURN = 0.05
+const MENU_LOOK = 3
+/**
+ * A wide screen keeps the menu on the left (style.css .mode-menu): the camera looks this far left of the
+ * monument so the island shows on the right. Asked once here; the browser keeps the answer (no layout read)
+ */
+const MENU_SIDE = 18
+const menuWide = typeof matchMedia === 'function' ? matchMedia('(min-width: 960px) and (min-aspect-ratio: 4/3)') : null
 
 /** BedWars: health comes back half a heart this often (s); hunger never runs down there */
 const BW_HEAL_EVERY = 2.5
@@ -206,6 +223,14 @@ export default class UI {
       onClose: () => boxity.screen('menu')
     })
     this.setting?.addEventListener('click', () => this.optionsScreen.open())
+    // ---- the lobby's menu (ui/modeMenu.ts): match types, Play, Join by a room's code
+    this.modeMenu = new ModeMenu({
+      play: mode => this.playMode(mode),
+      join: code => this.joinByCode(code),
+      walk: () => this.walkLobby(),
+      options: () => this.optionsScreen.open(),
+      busy: () => this.optionsScreen.isOpen || this.entering || this.joining
+    })
     control.tapActions = touchActions() === 'tap'
     // what each option does: now, and whenever one changes
     const applyOptions = (o: Readonly<Options>, changed: readonly OptionKey[] | null, from: ChangeSource) => {
@@ -433,6 +458,8 @@ export default class UI {
 
   /** the Options screen (ui/options) */
   optionsScreen: OptionsScreen
+  /** the lobby's menu (ui/modeMenu.ts): in the lobby, in place of the pause menu */
+  private modeMenu: ModeMenu
   /** Boxity's portal is full screen (embedded: the page itself never is) */
   private boxityFullscreen = false
 
@@ -504,13 +531,13 @@ export default class UI {
    * on the server the player is on) and stand in its world. The room's world says what it is (the page's
    * ?roomId= may name another kind on the first join).
    */
-  private async joinRoom(roomName: string): Promise<'joined' | 'failed'> {
+  private async joinRoom(target: string | { code: string }): Promise<'joined' | 'failed'> {
     if (this.joining || this.playing) return 'failed'
     this.joining = true
     this.say('Connecting...')
     boxity.screen('lobby')
     try {
-      const snap = await this.network.join(roomName)
+      const snap = await this.network.join(target)
       // where the player stands, from the server; the inventory arrives as 'inv_state'
       const w = snap.welcome
       const lobbyGen = snap.gen === GEN_LOBBY
@@ -535,14 +562,16 @@ export default class UI {
       this.network.remotePlayers.teamColors = bw ? TEAM_COLORS : []
       document.body.classList.toggle('bedwars', bw)
       document.body.classList.toggle('lobby', lobby)
-      // the whole world in view: so is everyone in the room, with their real avatar
-      this.network.remotePlayers.viewRange = bw ? BW_VIEW : lobby ? LOBBY_VIEW : 0
       this.applyDistance()
       if (bw) void this.showBedwars()
       if (lobby) this.showLobby()
-      this.roomName = title
+      // (the pause menu shows the room's code: friends who type it in the lobby menu's Join come in)
+      const code = this.network.room?.roomId
+      this.roomName = code ? `${title} · Code ${code}` : title
       this.refreshRoomButtons()
-      !isMobile && this.control.control.lock()
+      // the lobby: its menu (the mouse out of the game); a match: the mouse in it
+      if (lobby) this.openModeMenu()
+      else !isMobile && this.control.control.lock()
       return 'joined'
     } catch (e) {
       console.error('[multiplayer] could not connect', e)
@@ -646,7 +675,46 @@ export default class UI {
   private showLobby() {
     this.lobbyDecor?.dispose()
     this.lobbyDecor = new LobbyDecor(this.world.scene, this.world.bwLabels())
-    this.toast('Walk into a portal to play: Solo, Doubles, 3v3v3v3 or 4v4v4v4', 6000)
+  }
+  /** the lobby's menu up: the mouse out of the game (a match that ended kept it in) */
+  private openModeMenu() {
+    if (document.pointerLockElement) document.exitPointerLock()
+    this.onPause()
+  }
+  /** the lobby menu's Play: a match of that type (the mouse goes into the game on the click: no second click after it loads) */
+  private playMode(mode: ModeDef) {
+    if (this.entering || this.joining || !this.world.lobby) return
+    this.modeMenu.hide()
+    !isMobile && this.control.control.lock()
+    void this.enter(() => this.joinMatch(mode), `BedWars · ${mode.name}`, true)
+  }
+  /** the lobby menu's Join: the room with this code if it takes one more (null: on the way), else why not */
+  private async joinByCode(code: string): Promise<string | null> {
+    if (this.entering || this.joining) return 'Already on the way to a room'
+    if (code === this.network.room?.roomId) return 'You are in this room already'
+    if (!(await this.network.findRoom(code))) return `No room with the code ${code} has a free seat`
+    // (left the lobby meanwhile)
+    if (!this.world.lobby || !this.modeMenu.isOpen) return null
+    this.modeMenu.hide()
+    !isMobile && this.control.control.lock()
+    void this.enter(() => this.joinRoom({ code }), `Room ${code}`, true)
+    return null
+  }
+  /** the lobby menu's Walk Around: into the lobby (its portals lead to the matches too) */
+  private walkLobby() {
+    if (!this.playing) return
+    if (isMobile) this.onPlay()
+    else this.control.control.lock()
+    this.toast(`Walk into a portal to play${isMobile ? '' : ' (Esc: the menu)'}`, 5000)
+  }
+  /** the camera's way round the island while the lobby menu is open (radians), and when the menu's counts are read next */
+  private menuYaw = 0
+  private countsIn = 0
+  /** the camera is out circling the island (the lobby menu): back to the player's eyes once it closes */
+  private orbiting = false
+  /** main.ts: the lobby menu's camera is out (no hand drawn) */
+  get menuView() {
+    return this.orbiting
   }
   /**
    * Once a frame in the lobby: the veils shimmer, and feet in a portal go to a match of its type. Plain
@@ -654,6 +722,27 @@ export default class UI {
    */
   private lobbyFrame(decor: LobbyDecor, dt: number) {
     decor.update(dt)
+    // the menu open: the camera circles the island behind it, out over the void (the player waits where
+    // they are: the controls are paused), and its counts are read twice a second
+    if (this.modeMenu.isOpen) {
+      this.menuYaw -= dt * MENU_TURN
+      const cam = this.control.camera
+      cam.position.set(0.5 + Math.sin(this.menuYaw) * MENU_ORBIT, LOBBY_Y + MENU_RISE, 0.5 + Math.cos(this.menuYaw) * MENU_ORBIT)
+      // left of the monument (as the camera sees it) on a wide screen: its right is (cos, 0, -sin) of the turn
+      const side = menuWide?.matches ? MENU_SIDE : 0
+      cam.lookAt(0.5 - Math.cos(this.menuYaw) * side, LOBBY_Y + MENU_LOOK, 0.5 + Math.sin(this.menuYaw) * side)
+      this.orbiting = true
+      if ((this.countsIn -= dt) <= 0) {
+        this.countsIn = 0.5
+        this.modeMenu.setCounts(this.network.room?.state?.counts)
+      }
+    } else if (this.orbiting) {
+      // closed: the eyes back on the player, looking at the monument
+      this.orbiting = false
+      const b = this.control.body
+      this.control.teleport(b.x, b.y, b.z)
+      this.control.face(Math.atan2(b.x - 0.5, b.z - 0.5))
+    }
     if (!this.playing || this.entering || this.joining || this.control.survival.dead) return
     const b = this.control.body
     const i = lobbyPortalAt(b.x, b.y, b.z)
@@ -737,11 +826,9 @@ export default class UI {
   private connectTries = 0
   private buildConnect() {
     const el = this.connectEl
-    el.className = 'enter-screen connect-screen hidden'
-    // the fort stands built (index.html .fort), its blocks no longer falling
-    el.innerHTML =
-      '<div class="es-stars"></div><div class="es-hills"></div><div class="es-title">BEDWARS</div>' +
-      '<div class="fort" aria-hidden="true"><div class="ghost"></div><div class="rise"><div class="stone"></div><i class="slit l"></i><i class="slit r"></i><i class="gate"></i></div><i class="flag l"></i><i class="flag r"></i><i class="drop"></i></div>'
+    el.className = 'enter-screen ls connect-screen hidden'
+    // the bridge stands built (style.css .connect-screen)
+    el.innerHTML = LOAD_SKY + '<div class="ls-head">' + LOAD_LOGO + '</div>' + LOAD_SCENE
     this.connectMsg.className = 'cs-msg'
     this.connectNote.className = 'cs-retry'
     const buttons = document.createElement('div')
@@ -937,6 +1024,7 @@ export default class UI {
       this.joystick.setVisible(true)
     }
     this.menu?.classList.add('hidden')
+    this.modeMenu.hide()
     this.crossHair.classList.remove('hidden')
     this.hotbar.setVisible(true)
     this.hud.setVisible(true)
@@ -959,7 +1047,17 @@ export default class UI {
     // (a hint showing would lie over the menu's buttons; it is not brought back after)
     this.toastEl.classList.remove('show')
     this.toastUntil = 0
-    this.menu?.classList.remove('hidden')
+    // the lobby: its own menu (match types, room codes) in place of the pause menu; the camera goes out
+    // over the void the way the player looks, and circles the island from there
+    if (this.world.lobby) {
+      _menuEuler.setFromQuaternion(this.control.camera.quaternion, 'YXZ')
+      this.menuYaw = _menuEuler.y
+      this.countsIn = 0
+      // (the hotbar and the touch controls would lie over its buttons; Walk Around brings them back: onPlay)
+      this.hotbar.setVisible(false)
+      this.joystick.setVisible(false)
+      this.modeMenu.show(this.network.room?.roomId ?? '')
+    } else this.menu?.classList.remove('hidden')
     this.crossHair.classList.add('hidden')
     // (the room keeps running while the menu is open)
     boxity.screen('menu')
@@ -1001,6 +1099,7 @@ export default class UI {
     this.terrain.stop()
     this.playing = false
     this.menu?.classList.add('hidden')
+    this.modeMenu.hide()
     this.roomName = ''
     this.hotbar.setVisible(false)
     this.joystick.setVisible(false)
