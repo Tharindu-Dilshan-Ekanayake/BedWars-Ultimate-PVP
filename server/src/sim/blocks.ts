@@ -8,7 +8,6 @@ import type { GrowRule, SoundGroup, SupportRule, ToolTier, ToolType } from './co
 import { B, BLOCK_LIMIT } from './content/ids.ts'
 import { CONNECTS_FULL, SOLID_FOR_WIRE, DIRS, KIND_CODE, SHAPE_KIND, SHAPE_LEVEL } from './shapes.ts'
 import { POTTABLE } from './content/data/workshop.ts'
-import type { FurnaceKind } from './furnace.ts'
 
 export {
   B,
@@ -172,44 +171,16 @@ for (const b of BLOCK_DATA) {
   CROSS_BOX[b.id * 3 + 2] = b.cross.y1
 }
 
-export const getBlock = (id: number): BlockDef | undefined => BLOCK_DEFS[id]
+// ------------------------------------------------------------ furnaces, chests and other containers
 
-// ------------------------------------------------------------ furnaces (furnace, smoker, blast furnace), campfires
-
-/** each furnace kind's first id: 4 facings (n e s w), then the same 4 lit */
-const FURNACE_KINDS: [number, FurnaceKind][] = [
-  [B.furnace_n, 'furnace'],
-  [B.smoker_n, 'smoker'],
-  [B.blast_furnace_n, 'blast']
-]
-/** a furnace block's kind's first id (-1 = not a furnace) */
-export const FURNACE_BASE = new Int16Array(BLOCK_LIMIT).fill(-1)
-const FURNACE_KIND_OF: (FurnaceKind | undefined)[] = []
-for (const [base, kind] of FURNACE_KINDS)
-  for (let i = 0; i < 8; i++) {
-    FURNACE_BASE[base + i] = base
-    FURNACE_KIND_OF[base + i] = kind
-  }
-export const isFurnace = (id: number) => FURNACE_BASE[id] >= 0
-export const isLitFurnace = (id: number) => FURNACE_BASE[id] >= 0 && id - FURNACE_BASE[id] >= 4
-export const isCampfire = (id: number) => id === B.campfire
-/** what a block smelts like: furnace, smoker, blast furnace, campfire (null = none of them) */
-export const furnaceKindOf = (id: number): FurnaceKind | null => (id === B.campfire ? 'campfire' : FURNACE_KIND_OF[id] ?? null)
+/** each furnace kind's first id (furnace, smoker, blast furnace): 4 facings (n e s w), then the same 4 lit */
+const FURNACE_FIRST = [B.furnace_n, B.smoker_n, B.blast_furnace_n]
 export const isChest = (id: number) => id >= B.chest_n && id <= B.chest_w
-/** chest id whose front faces the player (dx, dz = horizontal look direction) */
-export const chestFacing = (dx: number, dz: number) => furnaceFacing(dx, dz, B.chest_n)
 /** chests and barrels: 27 slots each (chests.ts), opened the same way */
 /** content phase 11: launchers, droppers, funnels and crafters hold items too */
 export const isMachine = (id: number) => (id >= B.launcher_0 && id < B.funnel_0 + 5) || (id >= B.crafter_0 && id < B.crafter_0 + 12)
 export const isContainer = (id: number) => isAnyChest(id) || id === B.barrel || id === B.alembic || id === B.alembic + 1 || isMachine(id)
-/** slots a container uses: chests and barrels 27, launchers / droppers / crafters 9, funnels 5 */
-export const containerSize = (id: number) => (id >= B.funnel_0 && id < B.funnel_0 + 5 ? 5 : isMachine(id) ? 9 : 27)
-export const isWallTorch = (id: number) => id >= B.wall_torch_n && id < B.wall_torch_n + 4
 export const isLadder = (id: number) => SHAPE_KIND[id] === KIND_CODE.ladder
-
-// ------------------------------------------------------------ composters, flower pots
-
-export const isComposter = (id: number) => id >= B.composter_0 && id <= B.composter_ready
 /** chance (0..1) that an item raises a composter's level (Java's values) */
 export const COMPOST: Record<string, number> = {}
 for (const [chance, ids] of [
@@ -227,33 +198,10 @@ POTTABLE.forEach((item, k) => {
   POT_PLANT[B.potted_first + k] = item
   POTTED.set(item, B.potted_first + k)
 })
-export const isFlowerPot = (id: number) => id === B.flower_pot || POT_PLANT[id] !== undefined
-
-/** what a bucket does at a cell: the block it leaves there and what the bucket becomes (null = nothing) */
-export const bucketUse = (held: string | null | undefined, here: number): { block: number; into: string } | null => {
-  const full = B.water_cauldron_1 + 2
-  if (held === 'bucket') {
-    if (here === B.water) return { block: B.air, into: 'water_bucket' }
-    if (here === B.lava) return { block: B.air, into: 'lava_bucket' }
-    if (here === full) return { block: B.cauldron, into: 'water_bucket' }
-    // Soaked Moss squeezed out into the bucket (soak.ts): thirsty again
-    if (here === B.soaked_moss) return { block: B.thirsty_moss, into: 'water_bucket' }
-    return null
-  }
-  // content phase 9: a glass bottle fills from water (the water stays) or a cauldron (a third goes)
-  if (held === 'glass_bottle') {
-    if (here === B.water) return { block: B.water, into: 'water_bottle' }
-    if (here >= B.water_cauldron_1 && here <= full) return { block: here === B.water_cauldron_1 ? B.cauldron : here - 1, into: 'water_bottle' }
-    return null
-  }
-  if (held === 'water_bucket' && (here === B.cauldron || (here >= B.water_cauldron_1 && here < full))) return { block: full, into: 'bucket' }
-  if ((held === 'water_bucket' || held === 'lava_bucket') && REPLACEABLE[here] && (!LIQUID[here] || (here >= B.water_flow && here <= B.water_flow + 7) || (here >= B.lava_flow && here <= B.lava_flow + 7))) return { block: held === 'water_bucket' ? B.water : B.lava, into: 'bucket' }
-  return null
-}
 
 /** blocks an item places besides its own block: other facings, lit-free furnace kinds, wall torches, ladders, hanging lanterns */
 export const PLACE_VARIANT = new Uint8Array(BLOCK_LIMIT)
-for (const [base] of FURNACE_KINDS) for (let f = 0; f < 4; f++) PLACE_VARIANT[base + f] = 1
+for (const base of FURNACE_FIRST) for (let f = 0; f < 4; f++) PLACE_VARIANT[base + f] = 1
 for (let f = 0; f < 4; f++) {
   PLACE_VARIANT[B.jack_o_lantern_n + f] = 1
   PLACE_VARIANT[B.wall_torch_n + f] = 1
@@ -326,25 +274,12 @@ export const bedPartner = (id: number, x: number, z: number): [number, number] =
   const [dx, dz] = FACING_DIR[BED_FACING[id]]
   return isBedHead(id) ? [x - dx, z - dz] : [x + dx, z + dz]
 }
-/** facing 0..3 from a look direction (the head goes the way the player looks) */
-export const lookFacing = (dx: number, dz: number) => (Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 1 : 3) : dz > 0 ? 2 : 0)
 
 export const isFarmland = (id: number) => id === B.farmland || id === B.farmland_wet
 /** blocks a hoe turns into farmland (with air above) */
 export const TILLABLE = new Uint8Array(BLOCK_LIMIT)
 TILLABLE[B.grass_block] = 1
 TILLABLE[B.dirt] = 1
-/** the lit / unlit variant of a furnace (any kind) with the same facing */
-export const furnaceVariant = (id: number, lit: boolean) => {
-  const base = FURNACE_BASE[id]
-  if (base < 0) return id
-  return base + (lit ? 4 : 0) + ((id - base) % 4)
-}
-/** the facing block (from `base`: n e s w) whose front faces the player (dx, dz = horizontal look direction) */
-export const furnaceFacing = (dx: number, dz: number, base: number = B.furnace_n) => {
-  if (Math.abs(dx) > Math.abs(dz)) return base + (dx > 0 ? 3 : 1)
-  return base + (dz > 0 ? 0 : 2)
-}
 
 /** item id -> block id it places (furnace places the south-facing variant; callers re-orient) */
 export const ITEM_TO_BLOCK = new Map<string, number>()
@@ -353,8 +288,6 @@ for (const it of ITEM_REGISTRY.values()) if (it.block !== undefined) ITEM_TO_BLO
 // ------------------------------------------------------------ tools and mining
 
 export type ToolInfo = { type: ToolType; tier: ToolTier; durability: number }
-/** tool tiers (content/data/tools.ts), weakest first */
-export const TOOL_TIERS: ToolTier[] = TIER_DATA.map(t => t.id)
 const TIER_LEVEL = Object.fromEntries(TIER_DATA.map(t => [t.id, t.level])) as Record<ToolTier, number>
 export const TIER_SPEED = Object.fromEntries(TIER_DATA.map(t => [t.id, t.speed])) as Record<ToolTier, number>
 
@@ -487,9 +420,6 @@ export const SANDY = new Uint8Array(BLOCK_LIMIT)
 SANDY[B.sand] = 1
 SANDY[B.red_sand] = 1
 
-/** crops and stems: they grow on farmland (and pop off when it is trampled) */
-export const isCrop = (id: number) => SUPPORT[id] === 'farmland'
-
 const waterBeside = (x: number, y: number, z: number, get: BlockGetter) =>
   get(x + 1, y, z) === B.water || get(x - 1, y, z) === B.water || get(x, y, z + 1) === B.water || get(x, y, z - 1) === B.water
 
@@ -514,33 +444,5 @@ export const canStand = (id: number, x: number, y: number, z: number, get: Block
   }
   if (rule === 'embersand') return below === B.ember_sand
   return (SOIL[below] === 1 || SANDY[below] === 1) && waterBeside(x, y - 1, z, get)
-}
-
-/** bone meal works on growing plants, saplings and grass (flowers spring up) */
-export const canBoneMeal = (id: number) => {
-  const g = GROW[id]
-  return (!!g && (g.kind === 'stage' || g.kind === 'tree')) || id === B.grass_block
-}
-
-export type UseAction = 'till' | 'meal' | 'strip' | 'harvest' | 'toggle' | 'compost' | 'pot' | 'brush'
-/**
- * What a right-click on block `id` at (x, y, z) does with the held item, or null. The browser uses it
- * to predict, the world (session.ts) to decide: doors / gates / trapdoors open and close, bone meal
- * grows, berries are picked, an axe strips logs (and scrapes aged copper back), a hoe tills grass /
- * dirt with air above. A composter takes compostable items (and gives bone meal when ready); a
- * flower pot takes a plant (and gives it back).
- */
-export const useAction = (id: number, heldId: string | null | undefined, x: number, y: number, z: number, get: BlockGetter): UseAction | null => {
-  const tool = heldId ? TOOLS[heldId] : undefined
-  // content phase 12: a brush uncovers what lies in disturbed sand and gravel
-  if (heldId === 'brush' && (id === B.disturbed_sand || id === B.disturbed_gravel)) return 'brush'
-  if (TOGGLE[id]) return 'toggle'
-  if (heldId === 'bone_meal' && canBoneMeal(id) && (id !== B.grass_block || get(x, y + 1, z) === B.air)) return 'meal'
-  if (HARVEST[id]) return 'harvest'
-  if (tool?.type === 'axe' && STRIP[id]) return 'strip'
-  if (tool?.type === 'hoe' && TILLABLE[id] && get(x, y + 1, z) === B.air) return 'till'
-  if (isComposter(id) && (id === B.composter_ready || (heldId && COMPOST[heldId]))) return 'compost'
-  if (id === B.flower_pot ? !!heldId && POTTED.has(heldId) : POT_PLANT[id] !== undefined) return 'pot'
-  return null
 }
 void SHAPE_LEVEL

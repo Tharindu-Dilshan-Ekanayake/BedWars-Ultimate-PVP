@@ -4,30 +4,22 @@ import { renderSlot } from '../hotbar'
 export type ContainerOptions = {
   /** a title, or one that depends on the slot count (Chest / Large Chest) */
   title: string | ((slots: number) => string)
-  /** inventory space of the container's slots */
-  space: 'pack' | 'chest'
   /** the most slots it can show (a double chest: 54) */
   size: number
   /** the container's slots right now (null = it closed: the screen follows) */
   slots: () => Slots | null
-  /** an inventory slot that cannot be touched while open (the open backpack), -1 = none */
-  locked?: () => number
-  /** an extra class for its layout (content phase 11: machines' 3 x 3 grid, a funnel's row of 5) */
-  cls?: string
 }
 
 /**
- * A container above the inventory (backpack, chest): Java mouse rules,
- * shift-click moves between the two. Every click goes through the world, so
- * the server checks it in multiplayer.
+ * A chest above the inventory: Java mouse rules, shift-click moves between the two. Every click goes
+ * through the world, so the server checks it.
  */
 export default class ContainerScreen {
   constructor(inventory: Inventory, ops: (op: InvOp) => void, opts: ContainerOptions) {
     this.inventory = inventory
     this.ops = ops
     this.opts = opts
-    // its own layout class, else the space's (backpack / chest)
-    this.root.className = `inv-screen container-screen ${opts.cls ?? `${opts.space === 'pack' ? 'backpack' : opts.space}-screen`} hidden`
+    this.root.className = 'inv-screen container-screen chest-screen hidden'
     this.root.innerHTML = `
       <div class="inv-title"></div>
       <div class="inv-grid pack-grid"></div>
@@ -42,7 +34,7 @@ export default class ContainerScreen {
     const grid = this.root.querySelector('.pack-grid') as HTMLElement
     const main = this.root.querySelector('.main-grid') as HTMLElement
     const hotbar = this.root.querySelector('.hotbar-grid') as HTMLElement
-    for (let i = 0; i < opts.size; i++) grid.appendChild(this.slotEl(opts.space, i))
+    for (let i = 0; i < opts.size; i++) grid.appendChild(this.slotEl('chest', i))
     for (let i = HOTBAR_SIZE; i < INVENTORY_SIZE; i++) main.appendChild(this.slotEl('inv', i))
     for (let i = 0; i < HOTBAR_SIZE; i++) hotbar.appendChild(this.slotEl('inv', i))
 
@@ -66,7 +58,7 @@ export default class ContainerScreen {
   private titleEl: HTMLElement
   private shown = -1
 
-  private slotEl(space: 'pack' | 'chest' | 'inv', index: number) {
+  private slotEl(space: 'chest' | 'inv', index: number) {
     const el = document.createElement('div')
     el.className = 'item'
     el.addEventListener('mousedown', e => {
@@ -120,11 +112,7 @@ export default class ContainerScreen {
       this.root.classList.toggle('large', n > 27)
     }
     for (let i = 0; i < n; i++) renderSlot(this.boxEls[i], slots[i] ?? null)
-    const locked = this.opts.locked?.() ?? -1
-    for (let i = 0; i < INVENTORY_SIZE; i++) {
-      renderSlot(this.invEls[i], inv.slots[i])
-      this.invEls[i].classList.toggle('locked', i === locked)
-    }
+    for (let i = 0; i < INVENTORY_SIZE; i++) renderSlot(this.invEls[i], inv.slots[i])
     renderSlot(this.cursorEl, inv.cursor)
     this.cursorEl.classList.toggle('hidden', !inv.cursor)
   }

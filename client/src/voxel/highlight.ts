@@ -180,8 +180,29 @@ export default class BlockHighlight {
   private cracks = true
   private pulseAt = -1e9
 
+  /** the empty cell outlined last (ghost): where the bridge assist puts the held block */
+  private gx = NaN
+  private gy = NaN
+  private gz = NaN
+
+  /** outline the empty cell (x, y, z) where a block will go (the bridge assist: control/index.ts); no cracks */
+  ghost(x: number, y: number, z: number) {
+    this.outline.visible = true
+    this.crack.visible = false
+    this.key = ''
+    if (x === this.gx && y === this.gy && z === this.gz) return
+    this.gx = x
+    this.gy = y
+    this.gz = z
+    const e = 0.002
+    this.outline.position.set(x - e, y - e, z - e)
+    this.outline.scale.set(1 + 2 * e, 1 + 2 * e, 1 + 2 * e)
+    this.outline.updateMatrix()
+  }
+
   /** show the outline around block (x, y, z), or hide it (its bounds are worked out when it changes) */
   set(x: number, y: number, z: number, visible: boolean) {
+    this.gx = NaN
     this.outline.visible = visible
     if (!visible) {
       this.crack.visible = false

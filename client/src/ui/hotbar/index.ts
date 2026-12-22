@@ -1,5 +1,4 @@
 import Inventory, { HOTBAR_SIZE, type InvOp } from '../../inventory'
-import { TRIM_MATERIALS } from '../../../../server/src/sim/content/data/drift.ts'
 import { actionsOfEvent, keyName, keybinds, type Action } from '../../keybinds'
 import { getItem } from '../../items'
 import { durabilityOf } from '../../../../server/src/sim/items.ts'
@@ -8,30 +7,17 @@ import { ENCHANT_REGISTRY } from '../../../../server/src/sim/content/index.ts'
 import { enchName } from '../../../../server/src/sim/enchant.ts'
 import { tips, type TipLine } from '../tooltip'
 
-type SlotStack = { id: string; count: number; damage?: number; ench?: Record<string, number>; name?: string; trim?: string }
+type SlotStack = { id: string; count: number; damage?: number; ench?: Record<string, number> }
 
-/** a line on what an item does, for the few that need saying */
-const ABOUT: Record<string, string> = {
-  thirsty_moss: 'Put it by water you poured: it drinks it up (not the sea)',
-  soaked_moss: 'Squeeze it into a bucket, or dry it by a fire or in a furnace'
-}
-
-/** what a slot's tooltip says: name, enchantments (curses last, in red), uses left, what it does */
-export const tipFor = (stack: SlotStack, itemName: string): TipLine[] => {
-  const lines: TipLine[] = [stack.name ? { text: stack.name, kind: 'custom' } : { text: itemName, kind: 'name' }]
+/** what a slot's tooltip says: name, enchantments (curses last, in red), uses left */
+const tipFor = (stack: SlotStack, itemName: string): TipLine[] => {
+  const lines: TipLine[] = [{ text: itemName, kind: 'name' }]
   if (stack.ench) {
     const list = Object.entries(stack.ench).sort((a, b) => Number(!!ENCHANT_REGISTRY.get(a[0])?.curse) - Number(!!ENCHANT_REGISTRY.get(b[0])?.curse))
     for (const [e, lv] of list) lines.push({ text: enchName(e, lv), kind: ENCHANT_REGISTRY.get(e)?.curse ? 'curse' : 'ench' })
   }
-  // content phase 12: an armour trim
-  if (stack.trim) {
-    const [pattern, material] = stack.trim.split(':')
-    lines.push({ text: `${pattern[0].toUpperCase()}${pattern.slice(1)} trim (${getItem(material)?.name ?? material})`, kind: 'ench' })
-  }
   const dur = durabilityOf(stack.id)
   if (dur > 0) lines.push({ text: `Uses left: ${dur - (stack.damage ?? 0)} / ${dur}`, kind: 'info' })
-  const about = ABOUT[stack.id]
-  if (about) lines.push({ text: about, kind: 'info' })
   return lines
 }
 
@@ -72,13 +58,9 @@ export const renderSlot = (el: HTMLElement, stack: SlotStack | null) => {
   count.textContent = stack.count > 1 ? String(stack.count) : ''
   // the tooltip box shows the name (no native title on top of it)
   el.title = ''
-  el.setAttribute('aria-label', stack.name ?? def.name)
+  el.setAttribute('aria-label', def.name)
   tips.set(el, tipFor(stack, def.name))
   el.classList.toggle('glint', !!stack.ench && Object.keys(stack.ench).length > 0)
-  // a trimmed piece shows its trim's colour in a corner
-  const trimColor = stack.trim ? TRIM_MATERIALS[stack.trim.split(':')[1]] : undefined
-  el.style.setProperty('--trim', trimColor ?? 'transparent')
-  el.classList.toggle('trimmed', !!trimColor)
   const dur = stack.damage ? durabilityOf(stack.id) : 0
   if (dur > 0 && stack.damage) {
     const left = 1 - stack.damage / dur

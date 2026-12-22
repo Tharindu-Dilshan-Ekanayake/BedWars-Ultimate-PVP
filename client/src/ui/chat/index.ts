@@ -91,7 +91,9 @@ export default class ChatBox {
     if (line.from) {
       const who = document.createElement('span')
       who.className = 'chat-name'
-      who.textContent = `<${line.name}> `
+      who.textContent = `${line.team ? '[TEAM] ' : ''}<${line.name}> `
+      // (BedWars: the sender's team colour)
+      if (line.c && /^#[0-9a-f]{3,8}$/i.test(line.c)) who.style.color = line.c
       row.appendChild(who)
     }
     row.appendChild(document.createTextNode(line.text))

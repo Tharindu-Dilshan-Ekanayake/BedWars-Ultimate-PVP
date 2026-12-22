@@ -6,8 +6,8 @@
  * sim/cinder.ts; brewing: sim/brewing.ts; potions: data/effects.ts.
  */
 import { B, RENDER_CROP, RENDER_CROSS, RENDER_SHAPE } from '../ids.ts'
-import { column, cube, storageRecipes } from '../templates.ts'
-import type { BlockData, ItemData, LootTable, RecipeData } from '../types.ts'
+import { column, cube } from '../templates.ts'
+import type { BlockData, ItemData, LootTable } from '../types.ts'
 
 const plant = { render: RENDER_CROSS, opaque: false, solid: false, lightOpacity: 0, hardness: 0 }
 
@@ -65,7 +65,6 @@ export const CINDER_BLOCKS: BlockData[] = [
   }))
 ]
 
-const GILDED = (inner: string, out: string, gold = 'gold_nugget'): RecipeData => ({ id: out, type: 'shaped', pattern: ['GGG', 'GIG', 'GGG'], key: { G: gold, I: inner }, result: { item: out } })
 
 export const CINDER_ITEMS: ItemData[] = [
   { id: 'wisp_rod', name: 'Wisp Rod', category: 'misc', fuel: 120 },
@@ -90,50 +89,11 @@ export const CINDER_ITEMS: ItemData[] = [
   { id: 'alembic_timer', name: 'Alembic Timer', category: 'misc', hidden: true }
 ]
 
-export const CINDER_RECIPES: RecipeData[] = [
-  { id: 'glass_bottle', type: 'shaped', pattern: ['G G', ' G '], key: { G: 'glass' }, result: { item: 'glass_bottle', count: 3 } },
-  { id: 'wisp_powder', type: 'shapeless', ingredients: ['wisp_rod'], result: { item: 'wisp_powder', count: 2 } },
-  { id: 'soured_eye', type: 'shapeless', ingredients: ['spider_eye', 'toadstool', 'sugar'], result: { item: 'soured_eye' } },
-  GILDED('melon_slice', 'gilded_melon'),
-  GILDED('carrot', 'gilded_carrot'),
-  GILDED('apple', 'gilded_apple', 'gold_ingot'),
-  { id: 'alembic', type: 'shaped', pattern: [' R ', 'G G', 'CCC'], key: { R: 'wisp_rod', G: 'glass', C: 'cinderstone' }, result: { item: 'alembic' }, category: 'misc' },
-  { id: 'cinder_bricks', type: 'shaped', pattern: ['BB', 'BB'], key: { B: 'cinder_brick' }, result: { item: 'cinder_bricks' } },
-  { id: 'charstalk_planks', type: 'shapeless', ingredients: ['charstalk_stem'], result: { item: 'charstalk_planks', count: 4 } },
-  { id: 'sunquartz_block', type: 'shaped', pattern: ['QQ', 'QQ'], key: { Q: 'sunquartz' }, result: { item: 'sunquartz_block' } },
-  ...storageRecipes('cinderinum', 'cinderinum_block'),
-  { id: 'ember_gate', type: 'shaped', pattern: ['OGO', 'GRG', 'OGO'], key: { O: 'obsidian', G: 'glimmer_dust', R: 'ruby' }, result: { item: 'ember_gate' }, category: 'misc' },
-  { id: 'cinder_brick_from_smelting', type: 'smelting', input: 'cinderstone', result: { item: 'cinder_brick' }, xp: 0.1 },
-  { id: 'sunquartz_from_smelting', type: 'smelting', input: 'sunquartz_ore', result: { item: 'sunquartz' }, xp: 0.2 }
-]
-
 export const CINDER_LOOT: LootTable[] = [
   { id: 'blocks/glowcap', entries: [{ item: 'glowcap_dust', min: 2, max: 4 }] },
   { id: 'drop/sunquartz', entries: [{ item: 'sunquartz' }] },
   { id: 'drop/cinderinum', entries: [{ item: 'cinderinum' }] },
   { id: 'drop/cinderstone', entries: [{ item: 'cinderstone' }] },
   { id: 'drop/firethorn', entries: [{ item: 'firethorn' }] },
-  { id: 'blocks/firethorn_ripe', entries: [{ item: 'firethorn', min: 2, max: 4 }] },
-  { id: 'mobs/cinderwisp', entries: [{ item: 'wisp_rod', min: 0, max: 1 }] },
-  { id: 'mobs/wailer', entries: [{ item: 'wail_tear', min: 0, max: 1 }, { item: 'gunpowder', min: 0, max: 2 }] },
-  { id: 'mobs/ember_gloop', entries: [{ item: 'ember_gel', min: 0, max: 1 }] },
-  { id: 'mobs/small_ember_gloop', entries: [{ item: 'ember_gel', chance: 0.25 }] },
-  { id: 'mobs/ashen_husk', entries: [{ item: 'rotten_flesh', min: 0, max: 2 }, { item: 'gold_nugget', min: 0, max: 2 }, { item: 'husk_skull', chance: 0.04 }] },
-  {
-    id: 'chests/cinder_keep',
-    entries: [
-      { item: 'gold_ingot', min: 2, max: 6, chance: 0.7 },
-      { item: 'firethorn', min: 3, max: 7, chance: 0.8 },
-      { item: 'wisp_rod', min: 1, max: 2, chance: 0.4 },
-      { item: 'obsidian', min: 2, max: 4, chance: 0.35 },
-      { item: 'glimmer_dust', min: 2, max: 6, chance: 0.4 },
-      { item: 'sunquartz', min: 2, max: 6, chance: 0.5 },
-      { item: 'glass_bottle', min: 2, max: 4, chance: 0.4 },
-      { item: 'gilded_apple', chance: 0.15 },
-      { item: 'diamond', chance: 0.15 },
-      { item: 'cinderinum', chance: 0.08 },
-      { item: 'book', chance: 0.25, enchant: 26 },
-      { item: 'potion_luck', chance: 0.1 }
-    ]
-  }
+  { id: 'blocks/firethorn_ripe', entries: [{ item: 'firethorn', min: 2, max: 4 }] }
 ]

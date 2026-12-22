@@ -93,8 +93,6 @@ export const miningFactor = (fx: Effects | undefined, now: number) =>
 export const meleeEffectBonus = (fx: Effects | undefined, now: number) => 3 * effectLevel(fx, 'strength', now) - 4 * effectLevel(fx, 'weakness', now)
 /** damage factor from Toughness: 20 % less a level */
 export const resistanceFactor = (fx: Effects | undefined, now: number) => Math.max(0, 1 - 0.2 * effectLevel(fx, 'resistance', now))
-/** Healing at once: 4 x 2^amp health (Harming: 6 x 2^amp damage); the undead take them the other way round */
-export const instantAmount = (id: string, amp: number) => (id === 'instant_health' ? 4 : 6) * 2 ** amp
 /** seconds between regeneration / poison / withering ticks */
 export const tickSeconds = (id: string, level: number) => {
   const base = id === 'regeneration' ? 2.5 : id === 'poison' ? 1.25 : 2

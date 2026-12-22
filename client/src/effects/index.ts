@@ -2,9 +2,8 @@
  * The local player's status effects at work (content phase 9). The effects themselves come with the
  * inventory (the server's in multiplayer); here the browser, which simulates the player's own health,
  * runs the ones that touch it: Regeneration, Poison (never below half a heart), Withering, Hunger,
- * Burning (not in water or with Fire Ward), Absorption's golden hearts, and the instant ones (Healing,
- * Harming, Saturation) when a potion is drunk or splashes. Movement, mining and the eyes read the
- * levels directly (control, sky). No allocation per frame.
+ * Burning (not in water or with Fire Ward) and Absorption's golden hearts. Movement, mining and the eyes
+ * read the levels directly (control, sky). No allocation per frame.
  */
 import type Survival from '../survival'
 import type Inventory from '../inventory'
@@ -77,13 +76,5 @@ export default class LocalEffects {
       this.absorbedFor = -1
       s.absorb = 0
     }
-  }
-
-  /** an instant effect: Healing / Harming (amount in health), Saturation */
-  instant(effect: string, amount: number) {
-    const s = this.survival
-    if (effect === 'instant_health') s.heal(amount)
-    else if (effect === 'instant_damage') s.damage(amount)
-    else if (effect === 'saturation') s.eat({ hunger: Math.round(amount / 4), saturation: amount / 2 })
   }
 }

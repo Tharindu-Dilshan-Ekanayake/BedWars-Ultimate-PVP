@@ -1,20 +1,17 @@
 /**
- * Items in the browser: the shared content registry (names, stacks, food, tools, Recipe Book
- * categories: server/src/sim/content) plus an icon for each, drawn the first time it is shown. Block
- * items get an isometric icon rendered from the atlas.
+ * Items in the browser: the shared content registry (names, stacks, food, tools: server/src/sim/content)
+ * plus an icon for each, drawn the first time it is shown. Block items get an isometric icon rendered
+ * from the atlas.
  */
 import { TOOLS, type ToolInfo } from '../../../server/src/sim/blocks.ts'
-import { ITEM_REGISTRY, type Category } from '../../../server/src/sim/content/index.ts'
+import { ITEM_REGISTRY } from '../../../server/src/sim/content/index.ts'
 import { makeIcons } from './icons'
-
 
 export type ItemDef = {
   id: string
   name: string
   icon: string
   maxStack: number
-  /** Recipe Book tab */
-  category: Category
   /** block id it places */
   block?: number
   tool?: ToolInfo
@@ -62,7 +59,6 @@ for (const it of ITEM_REGISTRY.values()) {
       return iconOf(id, block)
     },
     maxStack: it.stack,
-    category: it.category,
     block,
     tool: TOOLS[id],
     food: it.food
@@ -77,12 +73,11 @@ export const setBlockIconPainter = (paint: (block: number, name: string) => stri
 }
 
 /**
- * Draw the icons nobody has shown yet, a few at a time while the browser is idle and `may()` allows
- * (menus, not play: one icon can take longer than a frame on a slow phone), so the first Recipe Book
- * or creative list opens without a stall. Returns a function that stops it.
+ * Draw these items' icons, a few at a time while the browser is idle and `may()` allows (menus, not
+ * play: one icon can take longer than a frame on a slow phone), so the first shop opens without a stall.
+ * Returns a function that stops it.
  */
-export const warmIcons = (may: (idle?: IdleDeadline) => boolean = () => true, budgetMs = 6) => {
-  const ids = [...defs.keys()]
+export const warmIcons = (ids: readonly string[], may: (idle?: IdleDeadline) => boolean = () => true, budgetMs = 6) => {
   let i = 0
   let handle = 0
   const idle = (cb: (d?: IdleDeadline) => void) =>
@@ -93,7 +88,7 @@ export const warmIcons = (may: (idle?: IdleDeadline) => boolean = () => true, bu
       return
     }
     const end = performance.now() + Math.min(budgetMs, d ? Math.max(1, d.timeRemaining()) : budgetMs)
-    while (i < ids.length && performance.now() < end) void defs.get(ids[i++])!.icon
+    while (i < ids.length && performance.now() < end) void defs.get(ids[i++])?.icon
     if (i < ids.length) handle = idle(step)
   }
   handle = idle(step)
@@ -104,4 +99,3 @@ export const warmIcons = (may: (idle?: IdleDeadline) => boolean = () => true, bu
   }
 }
 
-export const allItems = () => [...defs.values()]

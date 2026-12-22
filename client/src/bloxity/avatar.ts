@@ -21,7 +21,7 @@ import * as SkeletonUtilsModule from 'three/examples/jsm/utils/SkeletonUtils'
 // the r137 typings declare a namespace, the runtime exports `clone` directly
 const skeletonClone = (SkeletonUtilsModule as unknown as { clone(o: THREE.Object3D): THREE.Object3D }).clone
 import { avatarCdn } from './env'
-import { ACT_BOW, ACT_EAT, ACT_GUARD, ACT_MINE, ACT_SIT, ACT_SPRINT } from '../../../server/src/sim/constants.ts'
+import { ACT_BOW, ACT_EAT, ACT_MINE, ACT_SPRINT } from '../../../server/src/sim/constants.ts'
 
 const sdk = () => window.Legion?.SDK ?? null
 
@@ -1257,8 +1257,8 @@ export class RemoteAvatar {
     this.walkAmp += (Math.min(1, st.speed / 4.3) - this.walkAmp) * k
     this.walkPhase = (this.walkPhase + dt * st.speed * 2.6) % (Math.PI * 2)
     const sprint = st.act & ACT_SPRINT ? 1.25 : 1
-    // the player's Boxity walk while walking (the game's own run, idle, sitting and jumps stay)
-    const walk = this.walker && this.walkClip && st.speed > 0.5 && !(st.act & (ACT_SPRINT | ACT_SIT)) ? this.walkClip : null
+    // the player's Boxity walk while walking (the game's own run, idle and jumps stay)
+    const walk = this.walker && this.walkClip && st.speed > 0.5 && !(st.act & ACT_SPRINT) ? this.walkClip : null
     if (!walk && this.walkFor > 0) {
       this.walkFor = 0
       this.walker?.reset()
@@ -1274,19 +1274,16 @@ export class RemoteAvatar {
     const lean = 0.45 * st.crouch
     const pitch = Math.max(-1.2, Math.min(1.2, st.pitch))
 
-    // sitting on a chair: both legs out in front, resting on the seat (the body is lowered by the eye's height)
-    const sit = st.act & ACT_SIT
-    this.turn('Spine1', sit ? 0 : lean, 0)
-    this.turn('Neck1', -pitch - (sit ? 0 : lean), 0)
-    this.turn('LegR1', sit ? -1.45 : leg, 0)
-    this.turn('LegL1', sit ? -1.45 : -leg, 0)
+    this.turn('Spine1', lean, 0)
+    this.turn('Neck1', -pitch - lean, 0)
+    this.turn('LegR1', leg, 0)
+    this.turn('LegL1', -leg, 0)
 
     // arms: the walk's counter swing; the right one forwards a little when it holds something
     let rx = -leg * 0.8 + (st.held ? -0.3 : 0)
     let rz = 0
     let lx = leg * 0.8 + (st.off ? -0.2 : 0)
     let lz = 0
-    const shieldLeft = st.off === 'shield'
     if (st.act & ACT_BOW) {
       rx = lx = -1.45 - pitch
       rz = 0.15
@@ -1294,14 +1291,6 @@ export class RemoteAvatar {
     } else if (st.act & ACT_EAT) {
       rx = -1.2 + Math.sin(now * 0.02) * 0.12
       rz = 0.45
-    } else if (st.act & ACT_GUARD) {
-      if (shieldLeft) {
-        lx = -0.9
-        lz = -0.35
-      } else {
-        rx = -0.9
-        rz = 0.35
-      }
     }
     // the swing: up and across, then back down
     rx -= sw * 1.5
@@ -1313,7 +1302,7 @@ export class RemoteAvatar {
       const len = walk.len > 0 ? walk.len : 1
       this.walkT = (this.walkT + (dt * st.speed) / WALK_SPEED) % len
       this.walkFor += dt
-      this.walker.pose(walk, this.walkT, Math.min(1, this.walkFor / BLEND_IN), true, sw > 0 || (st.act & (ACT_BOW | ACT_EAT | ACT_GUARD)) !== 0)
+      this.walker.pose(walk, this.walkT, Math.min(1, this.walkFor / BLEND_IN), true, sw > 0 || (st.act & (ACT_BOW | ACT_EAT)) !== 0)
     }
   }
 

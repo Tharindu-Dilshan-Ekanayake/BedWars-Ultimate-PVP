@@ -44,36 +44,6 @@ export const COLORS = [
   'white', 'light_gray', 'gray', 'black', 'brown', 'red', 'orange', 'yellow',
   'lime', 'green', 'cyan', 'light_blue', 'blue', 'purple', 'magenta', 'pink'
 ] as const
-export type Color = (typeof COLORS)[number]
-
-/** dyes from one ingredient (flowers, minerals...) */
-export const DYE_SOURCES: [string, Color, number][] = [
-  ['daisy', 'white', 1],
-  ['bone_meal', 'white', 1],
-  ['coal', 'black', 1],
-  ['button_mushroom', 'brown', 1],
-  ['rose', 'red', 1],
-  ['beetroot', 'red', 1],
-  ['marigold', 'orange', 1],
-  ['buttercup', 'yellow', 1],
-  ['clover', 'green', 1],
-  ['bluebell', 'blue', 1],
-  ['azurite', 'blue', 2],
-  ['lavender', 'purple', 1],
-  ['foxglove', 'pink', 1]
-]
-/** dyes mixed from two others (2 out) */
-export const DYE_MIXES: [Color, Color, Color][] = [
-  ['black', 'white', 'gray'],
-  ['gray', 'white', 'light_gray'],
-  ['green', 'white', 'lime'],
-  ['blue', 'green', 'cyan'],
-  ['blue', 'white', 'light_blue'],
-  ['red', 'yellow', 'orange'],
-  ['red', 'blue', 'purple'],
-  ['purple', 'pink', 'magenta'],
-  ['red', 'white', 'pink']
-]
 
 /** copper ages through these stages (stage 0 is the copper block from before) */
 export const COPPER_STAGES = ['', 'tarnished_', 'weathered_', 'verdigris_'] as const

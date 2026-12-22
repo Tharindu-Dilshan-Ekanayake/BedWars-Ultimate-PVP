@@ -1,5 +1,4 @@
 import Survival from '../../survival'
-import { ADS_ENABLED, boxity } from '../../bloxity'
 import { makeIcons } from '../../items/icons'
 import { EFFECT_REGISTRY } from '../../../../server/src/sim/content/index.ts'
 
@@ -42,8 +41,8 @@ const setHeartImages = () => {
 }
 
 /**
- * Survival HUD: hearts and hunger above the hotbar (armour above the hearts while any is worn), a red
- * hurt flash, and the death screen (centre of the screen; Boxity's banners sit at the edges).
+ * Survival HUD: hearts and hunger above the hotbar (armour above the hearts while any is worn) and a red
+ * hurt flash. BedWars draws its own death screen (ui/bedwars).
  */
 export default class Hud {
   constructor(survival: Survival) {
@@ -77,12 +76,6 @@ export default class Hud {
       a.alt = ''
       this.armor.appendChild(a)
     }
-    // experience: a segmented bar between the hearts / food and the hotbar, the level above its middle
-    this.xpBar.className = 'xp-bar'
-    this.xpFill.className = 'xp-fill'
-    this.xpBar.appendChild(this.xpFill)
-    this.xpLevel.className = 'xp-level'
-    this.root.append(this.xpBar, this.xpLevel)
     // golden hearts (Absorption) over the red ones
     this.gold.className = 'hearts gold hidden'
     for (let i = 0; i < 10; i++) {
@@ -105,19 +98,6 @@ export default class Hud {
     this.flash.className = 'hurt-flash'
     document.body.appendChild(this.flash)
 
-    this.death.className = 'death hidden'
-    this.death.innerHTML = `
-      <h2>You died!</h2>
-      <button id="respawn" class="button" disabled>Respawn</button>
-      <button id="death-menu" class="button">Title Screen</button>`
-    document.body.appendChild(this.death)
-    this.respawnButton = this.death.querySelector('#respawn') as HTMLButtonElement
-    this.death.querySelector('#death-menu')?.addEventListener('click', () => {
-      this.hideDeath()
-      this.onTitle?.()
-    })
-    this.respawnButton.addEventListener('click', () => this.tryRespawn())
-
     survival.onChange(this.render)
     survival.onHurt = () => {
       this.flash.classList.add('show')
@@ -135,19 +115,9 @@ export default class Hud {
   gold = document.createElement('div')
   effectsEl = document.createElement('div')
   private effectsKey = ''
-  xpBar = document.createElement('div')
-  xpFill = document.createElement('div')
-  xpLevel = document.createElement('div')
-  private xpShown = -1
   private airShown = -1
   private armorShown = -1
   flash = document.createElement('div')
-  death = document.createElement('div')
-  respawnButton: HTMLButtonElement
-  onRespawn: (() => void) | null = null
-  onTitle: (() => void) | null = null
-  private deathHandle: ReturnType<LegionSDK['deathScreen']['show']> | null = null
-  private unsubCountdown: (() => void) | null = null
 
   setVisible(v: boolean) {
     this.root.classList.toggle('hidden', !v)
@@ -212,15 +182,6 @@ export default class Hud {
   /** the effect rows shown (in the list's order), for their times */
   private effectRows: { row: HTMLElement; time: HTMLElement; ending: boolean }[] = []
 
-  /** experience: level and how far into it (0..1) */
-  setXp(level: number, progress: number) {
-    const key = level * 1000 + Math.round(progress * 200)
-    if (key === this.xpShown) return
-    this.xpShown = key
-    this.xpFill.style.width = `${Math.max(0, Math.min(1, progress)) * 100}%`
-    this.xpLevel.textContent = level > 0 ? String(level) : ''
-  }
-
   /** breath bubbles (0..1), shown only while not full; drawn right to left like Java */
   setAir(fraction: number) {
     const n = Math.max(0, Math.min(10, Math.ceil(fraction * 10)))
@@ -256,52 +217,4 @@ export default class Hud {
     this.hearts.classList.toggle('low', h <= 4 && h > 0)
   }
 
-  /**
-   * Local player died. Boxity may show ads around the game and the Respawn
-   * button waits for its countdown; outside Boxity the countdown is 0.
-   */
-  showDeath() {
-    this.death.classList.remove('hidden')
-    this.respawnButton.disabled = true
-    this.respawnButton.textContent = 'Respawn'
-    this.unsubCountdown?.()
-    const sdk = boxity.sdk
-    // (ads off: the game's own screen, Respawn at once)
-    if (sdk && ADS_ENABLED) {
-      this.deathHandle = sdk.deathScreen.show()
-      this.unsubCountdown = this.deathHandle.onCountdown(n => {
-        this.respawnButton.disabled = n > 0
-        this.respawnButton.textContent = n > 0 ? `Respawn in ${n}` : 'Respawn'
-      })
-    } else {
-      this.deathHandle = null
-      this.respawnButton.disabled = false
-    }
-  }
-
-  private tryRespawn() {
-    if (this.deathHandle) {
-      if (!this.deathHandle.respawn()) return
-    }
-    this.death.classList.add('hidden')
-    this.unsubCountdown?.()
-    this.unsubCountdown = null
-    this.deathHandle = null
-    this.onRespawn?.()
-  }
-
-  /** Leaving to a menu while dead: hide instead of respawning. */
-  hideDeath() {
-    this.death.classList.add('hidden')
-    this.unsubCountdown?.()
-    this.unsubCountdown = null
-    if (this.deathHandle) {
-      boxity.sdk?.deathScreen.hide()
-      this.deathHandle = null
-    }
-  }
-
-  get deathOpen() {
-    return !this.death.classList.contains('hidden')
-  }
 }

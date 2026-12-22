@@ -14,7 +14,7 @@ import { getBloxityEnv, onBloxityEnvChanged } from './env'
 import { loadEmotes } from './avatar'
 
 /** Game id this game is registered under on bloxity.io (same as the hosting id). */
-export const GAME_SLUG = 'build-a-fort'
+export const GAME_SLUG = 'bed-battles'
 /**
  * Ads, for now OFF (set true to bring them back): no banners on any screen (every screen is declared
  * `show: false` and the game never asks for an ad screen), and the game's own death screen (no ad
@@ -31,7 +31,7 @@ export const ADS_ENABLED = false
  * SDK's matchmaker points at localhost and would only fail (404) and retry for a minute. The built
  * game (deployed to Legion) uses the hosted server.
  */
-export const HOSTING_ID = import.meta.env.DEV ? '' : 'build-a-fort'
+export const HOSTING_ID = import.meta.env.DEV ? '' : 'bed-battles'
 /** where a guest's made-up name is kept (this device) */
 const GUEST_NAME_KEY = 'minebuild.guestName'
 /** this browser's guest secrets (a guest's multiplayer progress): one for each tab open at once */
@@ -425,36 +425,6 @@ class Boxity {
       return (await this.sdk?.social.getFriends()) ?? []
     } catch {
       return []
-    }
-  }
-
-  /**
-   * Invite friends: Boxity's link to this game carrying a code (`ref`: Build Ground's room code, ui/rooms.ts
-   * linkedRoom). In a room (`inRoom`) it also carries the room, so the friend lands in the same one;
-   * elsewhere none. Without the SDK: this page's own address (?join=).
-   */
-  inviteLink(code: string, inRoom: boolean) {
-    try {
-      const link = this.sdk?.social.getInviteFriendsLink({ ref: code, ...(inRoom ? {} : { roomId: '', partyId: '' }) })
-      if (link) return link
-    } catch {
-      /* the page's own address below */
-    }
-    return `${location.origin}${location.pathname}?join=${encodeURIComponent(code)}`
-  }
-
-  /**
-   * Boxity's invite into the room played now: the friend gets a message, and its Join opens the game in this
-   * room. The room is told to Boxity first (updateRoom), so the invite carries the right one.
-   */
-  async inviteFriend(userId: string) {
-    if (!this.sdk || !userId) return false
-    try {
-      if (this.room) this.sdk.game.updateRoom(this.room)
-      return !!(await this.sdk.social.inviteFriend(userId))
-    } catch (e) {
-      console.warn('[bloxity] invite failed', e)
-      return false
     }
   }
 

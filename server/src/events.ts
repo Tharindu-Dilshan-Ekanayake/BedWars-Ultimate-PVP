@@ -12,11 +12,11 @@
  * BLOXITY_GAME_ID, BLOXITY_REPORT_TOKEN, and BLOXITY_GAME_SLUG when set. With any of the first three
  * missing (local development) nothing is sent and every knob stays at its default.
  *
- * Every world's players are sent knobValues() and liveEvents() as they join and whenever they change
- * (WorldRoom: the "knobs" message); single player asks GET /api/knobs.
+ * Every match's players are sent knobValues() and liveEvents() as they join and whenever they change
+ * (WorldRoom: the "knobs" message); GET /api/knobs answers the same.
  */
 import { createEndpoint } from 'colyseus'
-import { KNOBS, KNOB_DEFAULTS, cleanEvents, cleanKnobs, knobNumber, rewardInto, type KnobValue, type KnobValues, type KnobsMessage, type LiveEvent } from './sim/knobs.ts'
+import { KNOBS, KNOB_DEFAULTS, cleanEvents, cleanKnobs, type KnobValue, type KnobValues, type KnobsMessage, type LiveEvent } from './sim/knobs.ts'
 
 const DECLARE_RETRY_MS = 30_000
 const MIN_POLL_S = 15
@@ -46,17 +46,10 @@ export const onKnobsChange = (cb: () => void) => {
     listeners.delete(cb)
   }
 }
-/**
- * A reward earned in play: adds max(base, round(base x knob(field + 'Multiplier'))) to target[field]
- * and returns what it added. Never for a purchase.
- */
-export const reward = (target: Record<string, unknown>, field: string, base: number) => rewardInto(values, target, field, base)
-/** a number knob (default 1 if missing) */
-export const knobNum = (key: string) => knobNumber(values, key)
-/** the message players are sent (and single player is answered) */
+/** the message players are sent (and GET /api/knobs answers) */
 export const knobsMessage = (): KnobsMessage => ({ knobs: knobValues(), events: liveEvents(), pollSeconds })
 
-/** single player asks the game server what the events set (no token, nothing secret: the same values every player gets) */
+/** what the events set now (no token, nothing secret: the same values every player gets) */
 const knobsEndpoint = createEndpoint('/api/knobs', { method: 'GET' }, async () => {
   return new Response(JSON.stringify(knobsMessage()), {
     status: 200,

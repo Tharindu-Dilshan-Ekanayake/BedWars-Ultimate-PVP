@@ -1,0 +1,527 @@
+/* BedWars screens (ui/bedwars/index.ts): loaded with them, only in a BedWars room */
+.bw-root {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
+  color: #fff;
+}
+.bw-root.hidden, .bw-shop.hidden, .bw-root .hidden { display: none; }
+
+/* the board, the Shop button and the feed: one column at the top right */
+.bw-side {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+/* the scoreboard: a dark panel with a bevelled edge, the map's teams' colours along its top */
+.bw-board {
+  position: relative;
+  width: 190px;
+  box-sizing: border-box;
+  padding: 11px 10px 9px;
+  background: linear-gradient(rgba(26, 30, 52, 0.86), rgba(10, 12, 22, 0.86));
+  border: 2px solid;
+  border-color: #5f6580 #14161d #14161d #5f6580;
+  box-shadow: 0 0 0 2px #05060a, 0 6px 14px rgba(0, 0, 0, 0.3);
+  text-shadow: 1px 1px 0 #000;
+  /* a tap on it: the players' list */
+  pointer-events: auto;
+  cursor: pointer;
+}
+.bw-board::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: -2px;
+  height: 4px;
+  background: linear-gradient(90deg, #ff5a5a 0 25%, #5a8cff 0 50%, #5ae05a 0 75%, #ffd23c 0);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+.bw-board.l8::before {
+  background: linear-gradient(90deg, #ff5a5a 0 12.5%, #5a8cff 0 25%, #5ae05a 0 37.5%, #ffd23c 0 50%, #5ee0ff 0 62.5%, #ff7ac8 0 75%, #ff9a3c 0 87.5%, #b07cff 0);
+}
+/* the game's name in blocks (index.html .ls-logo, its glow kept over the board: isolation), the type under it */
+.bw-board-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 7px;
+  isolation: isolate;
+}
+.bw-board-title .ls-logo svg { width: 170px; }
+.bw-board-title .ls-logo::before { inset: -25% -6%; }
+.bw-board .bw-board-mode { font-size: 0.72rem; letter-spacing: 2px; color: #fff3dc; }
+.bw-board .bw-board-mode span { margin: 0 5px; }
+.bw-board .bw-board-mode i { width: 7px; height: 7px; }
+/* the map: a tag edged in its colour */
+.bw-board-map {
+  width: fit-content;
+  margin: 0 auto 7px;
+  padding: 1px 8px 0;
+  font-size: 0.64rem;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  border: 1px solid;
+  background: rgba(255, 255, 255, 0.05);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+.bw-board-map:empty, .bw-board-mine:empty { display: none; }
+/* the generators: a gem in the colour, level · next one in */
+.bw-board-gens { display: flex; justify-content: center; gap: 6px; margin: 0 0 7px; }
+.bw-gen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 7px 0;
+  font-size: 0.7rem;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.bw-gen::before { content: ''; width: 6px; height: 6px; margin-bottom: 1px; transform: rotate(45deg); background: currentColor; box-shadow: 0 0 0 1px #000; }
+.bw-gen.d { color: #5ee8e8; }
+.bw-gen.j { color: #4cd964; }
+.bw-board-mine { margin-top: 6px; font-size: 0.7rem; color: #ffe39a; text-align: center; }
+/* the teams: the bed in the team's colour, the name, the bed's state */
+.bw-board-teams { display: flex; flex-direction: column; gap: 2px; }
+.bw-team {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 5px 1px;
+  font-size: 0.86rem;
+  background: rgba(255, 255, 255, 0.035);
+  border-left: 2px solid var(--c, #fff);
+}
+.bw-team.mine { background: rgba(255, 255, 255, 0.13); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.bw-team.out { opacity: 0.45; text-decoration: line-through; }
+.bw-team-ico { flex: none; width: 20px; height: 10px; overflow: visible; }
+.bw-team.nobed .bw-team-ico { opacity: 0.3; }
+.bw-team-name { flex: 1; min-width: 0; }
+.bw-bed { min-width: 14px; text-align: right; font-weight: bold; }
+.bw-bed.ok { color: #5df06a; }
+.bw-bed.alive { color: #ffcc33; }
+.bw-bed.gone { color: #ff5a5a; }
+.bw-you { padding: 0 4px; font-size: 0.56rem; letter-spacing: 1px; color: #fff; background: rgba(255, 255, 255, 0.16); }
+/* eight teams: two columns, a little smaller (the player's own row stays lit) */
+.bw-board-teams.many { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
+.bw-board-teams.many .bw-team { gap: 3px; padding: 2px 3px 1px; font-size: 0.72rem; min-width: 0; }
+.bw-board-teams.many .bw-team-ico { width: 14px; height: 7px; }
+.bw-board-teams.many .bw-team-name { overflow: hidden; text-overflow: clip; white-space: nowrap; }
+.bw-board-teams.many .bw-bed { min-width: 10px; }
+/* the player's record before a match: four numbers */
+.bw-record-head { margin-bottom: 4px; font-size: 0.6rem; letter-spacing: 2px; text-transform: uppercase; color: #9aa3b2; text-align: center; }
+.bw-record-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.bw-record-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 3px 0 2px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.bw-record-cell b { font-size: 1rem; line-height: 1.1; color: #fff; font-weight: normal; }
+.bw-record-cell span { font-size: 0.52rem; letter-spacing: 1px; text-transform: uppercase; color: #ffd23c; }
+.bw-board-hint { margin-top: 7px; font-size: 0.68rem; color: #b9c2cf; text-align: center; }
+.bw-board-hint:empty { display: none; }
+
+/* the clock, top middle (in the colour of what it counts to): a line on what, the time big, the players under it */
+.bw-clock {
+  --accent: #ffd23c;
+  --hot: #ff6a5a;
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 170px;
+  box-sizing: border-box;
+  padding: 7px 18px 6px;
+  text-align: center;
+  white-space: nowrap;
+  background: linear-gradient(rgba(26, 30, 52, 0.88), rgba(10, 12, 22, 0.88));
+  border: 2px solid;
+  border-color: #5f6580 #14161d #14161d #5f6580;
+  box-shadow: 0 0 0 2px #05060a, 0 6px 14px rgba(0, 0, 0, 0.35);
+  text-shadow: 2px 2px 0 #000;
+}
+.bw-clock::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: -2px;
+  height: 4px;
+  background: var(--accent);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+.bw-clock-label { font-size: 0.78rem; letter-spacing: 2px; text-transform: uppercase; color: var(--accent); }
+/* (a gem on each side of the line) */
+.bw-clock-label::before, .bw-clock-label::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 8px 2px;
+  vertical-align: middle;
+  transform: rotate(45deg);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px #000;
+}
+.bw-clock-time { margin-top: 1px; font-size: 2.6rem; line-height: 1; letter-spacing: 2px; color: #fff; }
+.bw-clock-sub { margin-top: 3px; font-size: 0.74rem; color: #cfd8e3; text-shadow: 1px 1px 0 #000; }
+.bw-clock-time:empty, .bw-clock-sub:empty { display: none; }
+.bw-clock.go { --accent: #6ee86e; }
+.bw-clock.diamond { --accent: #5ee8e8; --hot: #5ee8e8; }
+.bw-clock.jade { --accent: #4cd964; --hot: #4cd964; }
+.bw-clock.beds { --accent: #ff5a5a; }
+.bw-clock.over { --accent: #ffb347; }
+.bw-clock.end { --accent: #c9a8ff; }
+/* the last ten seconds: the time in the hot colour (no beat: it cost a slow phone 1 ms a frame) */
+.bw-clock.hot .bw-clock-time { color: var(--hot); }
+/* before the match: a seat for every place, lit as players drop in (a lit one pops in once: no endless animation),
+   the player's own white; who just came under them */
+.bw-seats { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 196px; margin: 6px auto 1px; white-space: normal; }
+.bw-seats:empty { display: none; }
+.bw-seat { width: 10px; height: 10px; box-sizing: border-box; border: 2px solid rgba(255, 255, 255, 0.22); background: rgba(0, 0, 0, 0.4); }
+.bw-seat.on { border-color: #05060a; background: var(--accent); box-shadow: 0 0 5px var(--accent); animation: bw-seat-in 0.45s ease-out; }
+.bw-seat.me { background: #fff; box-shadow: 0 0 5px #fff; }
+@keyframes bw-seat-in {
+  0% { transform: translateY(-10px) scale(1.8); opacity: 0; }
+  60% { transform: translateY(1px) scale(0.85); opacity: 1; }
+  100% { transform: none; }
+}
+.bw-clock-join { margin-top: 4px; font-size: 0.78rem; color: #ffe066; text-shadow: 1px 1px 0 #000; animation: bw-join-in 0.35s ease-out; }
+.bw-clock-join:empty { display: none; }
+@keyframes bw-join-in { from { transform: translateY(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* the Shop button, under the board */
+.bw-shop-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px 5px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  color: #fff;
+  text-shadow: 1px 1px 0 #5a3a08;
+  background: linear-gradient(#f5b73b, #c98318);
+  border: 2px solid;
+  border-color: #ffe08a #6e4508 #6e4508 #ffe08a;
+  box-shadow: 0 0 0 2px #111;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.bw-shop-btn:active { filter: brightness(0.9); }
+/* a little bag */
+.bw-shop-icon {
+  width: 12px;
+  height: 12px;
+  background:
+    linear-gradient(#fff, #fff) 2px 4px / 8px 8px no-repeat,
+    radial-gradient(circle at 6px 4px, transparent 2px, #fff 2.5px, #fff 3.5px, transparent 4px) 0 -1px / 12px 8px no-repeat;
+}
+
+/* a private room's Room button, under the board (the Shop button's shape, in the private rooms' purple) */
+.bw-room-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px 5px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  color: #fff;
+  text-shadow: 1px 1px 0 #2b1858;
+  background: linear-gradient(#a27ef0, #6a45bb);
+  border: 2px solid;
+  border-color: #d4c0ff #2b1858 #2b1858 #d4c0ff;
+  box-shadow: 0 0 0 2px #111;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.bw-room-btn:active { filter: brightness(0.9); }
+/* a padlock: the body, its shackle over it */
+.bw-lock { position: relative; width: 11px; height: 8px; margin-top: 5px; background: #fff; }
+.bw-lock::before { content: ''; position: absolute; left: 2px; top: -6px; width: 3px; height: 4px; border: 2px solid #fff; border-bottom: none; }
+
+/* the news feed, under the Shop button */
+.bw-feed {
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.bw-feed-line {
+  max-width: 100%;
+  padding: 2px 7px;
+  font-size: 0.78rem;
+  background: rgba(0, 0, 0, 0.5);
+  border-left: 3px solid #fff;
+  text-shadow: 1px 1px 0 #000;
+  animation: bw-in 0.25s ease-out;
+}
+
+/* big titles in the middle */
+.bw-title {
+  position: absolute;
+  top: 26%;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 3px 3px 0 #000;
+}
+.bw-title.pop { animation: bw-pop 0.35s ease-out; }
+.bw-title-big { font-size: 3.4rem; letter-spacing: 2px; color: #fff; }
+.bw-title-small { font-size: 1.1rem; color: #e8e8e8; margin-top: 4px; }
+
+/* the death screen */
+.bw-death {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(120, 0, 0, 0.35);
+  text-shadow: 3px 3px 0 #000;
+}
+.bw-death-big { font-size: 3rem; color: #ff5a5a; }
+.bw-death-small { font-size: 1.1rem; margin-top: 8px; }
+
+/* the shop */
+.bw-shop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  font-family: 'Pixelify Sans', Avenir, Helvetica, Arial, sans-serif;
+  color: #fff;
+}
+.bw-shop-box {
+  width: min(620px, calc(100vw - 20px));
+  max-height: calc(100vh - 24px);
+  display: flex;
+  flex-direction: column;
+  background: #2a2d36;
+  border: 3px solid;
+  border-color: #5b6070 #15171c #15171c #5b6070;
+  box-shadow: 0 0 0 3px #000;
+  padding: 10px;
+}
+.bw-shop-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.bw-shop-title { font-size: 1.3rem; color: #ffd23c; letter-spacing: 2px; }
+.bw-purse { flex: 1; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.85rem; text-shadow: 1px 1px 0 #000; }
+.bw-shop-close { min-width: 36px; padding: 4px 8px; }
+.bw-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.bw-tab {
+  flex: 1;
+  padding: 7px 4px 6px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  color: #ddd;
+  background: #3a3e4a;
+  border: 2px solid #1b1d23;
+  cursor: pointer;
+}
+.bw-tab.on { color: #fff; background: #5a6178; border-color: #8e96ad #22252d #22252d #8e96ad; }
+.bw-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.bw-card {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  grid-template-rows: auto auto auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 6px;
+  text-align: left;
+  font-family: inherit;
+  color: #fff;
+  background: #3a3e4a;
+  border: 2px solid;
+  border-color: #5d6375 #1b1d23 #1b1d23 #5d6375;
+  cursor: pointer;
+}
+.bw-card:hover { background: #474c5b; }
+.bw-card:active { filter: brightness(0.9); }
+.bw-card.hidden { display: none; }
+.bw-card.poor { opacity: 0.7; }
+.bw-card.locked { opacity: 0.45; cursor: default; }
+.bw-card-icon { grid-row: 1 / 4; width: 32px; height: 32px; image-rendering: pixelated; }
+.bw-card-name { font-size: 0.85rem; }
+.bw-card-price { font-size: 0.8rem; text-shadow: 1px 1px 0 #000; }
+.bw-card-note { font-size: 0.68rem; color: #ff8a8a; min-height: 0.8em; }
+.bw-card-note:empty { min-height: 0; }
+.bw-card-desc { grid-column: 2; font-size: 0.66rem; color: #b9c2cf; }
+.bw-card.glint .bw-card-name { color: #d9b8ff; }
+.bw-card.owned { border-color: #5df06a #1b4a20 #1b4a20 #5df06a; opacity: 0.8; cursor: default; }
+.bw-tab-up { color: #9fe9ec; }
+.bw-shop-msg { margin-top: 8px; min-height: 1.2em; font-size: 0.85rem; color: #9fe89f; text-align: center; }
+.bw-shop-msg.bad { color: #ff8a8a; }
+
+/* a private room's panel (the shop's box): the code and PIN, the players, the host's settings, Start */
+.bw-room.hidden { display: none; }
+.bw-room-box { width: min(440px, calc(100vw - 20px)); gap: 9px; overflow-y: auto; }
+.bw-room-box .bw-shop-head { margin-bottom: 0; }
+.bw-room-title { color: #c9a8ff; white-space: nowrap; }
+/* (the game's .button is a wide menu button: these two keep to their text) */
+.bw-room-box .bw-shop-close, .bw-room-box .bw-room-copy { flex: none; width: auto; margin: 0; }
+.bw-room-gap { flex: 1; }
+.bw-room-ids { display: flex; gap: 8px; align-items: stretch; }
+.bw-room-id {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 4px 3px;
+  background: #1d1f27;
+  border: 2px solid;
+  border-color: #15171c #5b6070 #5b6070 #15171c;
+}
+.bw-room-label { font-size: 0.7rem; letter-spacing: 2px; color: #b9c2cf; text-shadow: 1px 1px 0 #000; }
+.bw-room-big { font-size: 1.9rem; letter-spacing: 5px; color: #fff; text-shadow: 2px 2px 0 #000; user-select: text; -webkit-user-select: text; }
+.bw-room-copy { align-self: center; min-width: 74px; padding: 8px 10px; }
+.bw-room-players { text-align: center; font-size: 0.9rem; color: #cfe3ff; text-shadow: 1px 1px 0 #000; }
+.bw-room-host { display: flex; flex-direction: column; gap: 6px; }
+.bw-room-host.locked { opacity: 0.72; }
+/* the six match types: rows of three */
+.bw-room-sizes { display: flex; flex-wrap: wrap; gap: 4px; }
+.bw-room-size { flex: 1 1 30%; border-top: 3px solid var(--mode); }
+.bw-room-size.on { color: #fff; background: #5a6178; border-color: var(--mode) #22252d #22252d #8e96ad; box-shadow: 0 0 10px -3px var(--mode); }
+.bw-room-size:disabled { cursor: default; }
+.bw-room-maps { flex-wrap: wrap; margin-bottom: 8px; }
+.bw-room-maps .bw-room-map { flex: 1 1 30%; font-size: 0.78rem; }
+.bw-room-switch { position: relative; display: inline-flex; align-items: center; gap: 10px; align-self: center; padding: 2px 6px; font-size: 0.95rem; cursor: pointer; text-shadow: 1px 1px 0 #000; }
+.bw-room-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.bw-room-knob { position: relative; flex: none; width: 40px; height: 22px; box-sizing: border-box; background: #1d1f27; border: 2px solid #5b6070; transition: background 0.12s ease; }
+.bw-room-knob::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: #8e96ad; transition: transform 0.12s ease, background 0.12s ease; }
+.bw-room-switch input:checked + .bw-room-knob { background: #3c9128; border-color: #8be26c; }
+.bw-room-switch input:checked + .bw-room-knob::after { transform: translateX(18px); background: #fff; }
+.bw-room-switch input:disabled + .bw-room-knob { cursor: default; }
+.bw-room-switch input:focus-visible + .bw-room-knob { outline: 2px solid #8be26c; outline-offset: 2px; }
+.bw-room-start {
+  padding: 10px;
+  font-family: inherit;
+  font-size: 1.35rem;
+  color: #fff;
+  text-shadow: 2px 2px 0 #1d4a14;
+  background: linear-gradient(#72dc52 0%, #4fb636 48%, #3c9128 100%);
+  border: 2px solid #1d4a14;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), inset 0 -4px 0 rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}
+.bw-room-start:active { filter: brightness(0.92); }
+.bw-room-start:disabled { filter: grayscale(0.85) brightness(0.7); cursor: default; }
+.bw-room-start.hidden { display: none; }
+.bw-room-note { min-height: 1.2em; font-size: 0.85rem; color: #ffe39a; text-align: center; text-shadow: 1px 1px 0 #000; }
+/* phones held sideways: the panel fits the height */
+@media (max-height: 520px) {
+  .bw-room-box { gap: 5px; padding: 7px; }
+  .bw-room-big { font-size: 1.35rem; letter-spacing: 4px; }
+  .bw-room-start { padding: 5px; font-size: 1.1rem; }
+  .bw-room-size { padding: 5px 2px 4px; font-size: 0.8rem; }
+}
+
+/* the players' list (Tab, a tap on the board; the end of a match) */
+.bw-list {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -42%);
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: rgba(10, 12, 20, 0.82);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  text-shadow: 1px 1px 0 #000;
+}
+.bw-list-head { text-align: center; font-size: 1.25rem; letter-spacing: 1px; margin-bottom: 8px; color: #ffd23c; }
+.bw-list-rows { display: flex; flex-direction: column; gap: 2px; }
+.bw-row { display: flex; align-items: center; gap: 6px; font-size: 0.86rem; padding: 2px 4px; }
+.bw-row.me { background: rgba(255, 255, 255, 0.1); }
+.bw-row.out { opacity: 0.5; }
+.bw-row-head { color: #9aa3b2; font-size: 0.72rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.bw-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-row-name .bw-team-dot { display: inline-block; vertical-align: -1px; }
+.bw-row-n { width: 48px; text-align: right; }
+.bw-row-watch { font-size: 0.72rem; color: #9aa3b2; margin-top: 4px; }
+.bw-list-foot { margin-top: 8px; font-size: 0.78rem; color: #cfd8e3; text-align: center; }
+
+/* BedWars: no hunger bar (it never runs down), no Build Ground bar */
+body.bedwars .hud .hunger { display: none !important; }
+
+/* phones: the touch row (chat, bag, menu: style.css .tc-top, 46 px buttons 8 px apart, scaled by --tc) has the
+   top right corner, so the column keeps left of it (held sideways) or under it (held upright, the row lower) */
+body.mobile .bw-side { right: calc(var(--safe-r, 0px) + 20px + 154px * var(--tc, 1)); top: calc(10px + var(--safe-t, 0px)); }
+body.mobile.portrait .bw-side { right: calc(10px + var(--safe-r, 0px)); top: calc(64px + var(--safe-t, 0px) + 46px * var(--tc, 1)); }
+body.mobile .bw-board { width: 150px; padding: 9px 7px 6px; }
+body.mobile .bw-board-title { gap: 3px; margin-bottom: 5px; }
+body.mobile .bw-board-title .ls-logo svg { width: 136px; }
+body.mobile .bw-board .bw-board-mode { font-size: 0.62rem; letter-spacing: 1px; }
+body.mobile .bw-board .bw-board-mode i { width: 6px; height: 6px; }
+body.mobile .bw-team { font-size: 0.72rem; padding: 1px 4px 0; gap: 5px; }
+body.mobile .bw-team-ico { width: 16px; height: 8px; }
+body.mobile .bw-board-teams.many { column-gap: 4px; }
+body.mobile .bw-board-teams.many .bw-team { font-size: 0.58rem; gap: 2px; padding: 1px 2px 0; }
+body.mobile .bw-board-teams.many .bw-team-ico { width: 10px; height: 5px; }
+body.mobile .bw-board-hint { display: none; }
+body.mobile .bw-feed { width: 190px; }
+body.mobile .bw-feed-line { font-size: 0.66rem; }
+body.mobile .bw-title-big { font-size: 2.2rem; }
+body.mobile .bw-title-small { font-size: 0.85rem; }
+body.mobile .bw-death-big { font-size: 2.2rem; }
+body.mobile .bw-shop-btn { font-size: 0.85rem; padding: 8px 14px 7px; }
+body.mobile .bw-board-mine, body.mobile .bw-board-map { font-size: 0.58rem; }
+body.mobile .bw-board-gens { gap: 4px; }
+body.mobile .bw-gen { gap: 4px; padding: 1px 4px 0; font-size: 0.58rem; }
+body.mobile .bw-gen::before { width: 5px; height: 5px; }
+body.mobile .bw-record-head { font-size: 0.52rem; }
+body.mobile .bw-record-cells { gap: 2px; }
+body.mobile .bw-record-cell b { font-size: 0.82rem; }
+body.mobile .bw-record-cell span { font-size: 0.5rem; letter-spacing: 0; }
+/* the clock smaller; held upright, the platform's tools have the top left and the touch row the top right: the
+   clock sits under the tools, in the middle of the room left of the row */
+body.mobile .bw-clock { min-width: 126px; padding: 6px 12px 4px; }
+body.mobile .bw-clock-label { font-size: 0.6rem; letter-spacing: 1px; }
+body.mobile .bw-clock-label::before, body.mobile .bw-clock-label::after { width: 5px; height: 5px; margin: 0 5px 2px; }
+body.mobile .bw-clock-time { font-size: 1.8rem; }
+body.mobile .bw-clock-sub { font-size: 0.6rem; }
+body.mobile .bw-seats { gap: 3px; max-width: 150px; margin-top: 4px; }
+body.mobile .bw-seat { width: 8px; height: 8px; }
+body.mobile .bw-clock-join { font-size: 0.6rem; }
+body.mobile.portrait .bw-clock {
+  top: calc(56px + var(--safe-t, 0px));
+  left: calc(10px + var(--safe-l, 0px));
+  right: calc(20px + var(--safe-r, 0px) + 154px * var(--tc, 1));
+  width: fit-content;
+  margin: 0 auto;
+  transform: none;
+}
+body.mobile .bw-list { max-height: calc(100vh - 90px); padding: 8px; }
+body.mobile .bw-row { font-size: 0.72rem; }
+body.mobile .bw-row-n { width: 38px; }
+
+@keyframes bw-pop {
+  from { transform: translateX(-50%) scale(1.6); opacity: 0; }
+  to { transform: translateX(-50%) scale(1); opacity: 1; }
+}
+@keyframes bw-in {
+  from { transform: translateX(20px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}

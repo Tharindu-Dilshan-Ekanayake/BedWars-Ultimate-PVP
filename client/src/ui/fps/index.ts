@@ -30,7 +30,7 @@ export default class FPS {
   }
 
   renderer: THREE.WebGLRenderer | null
-  /** the render distance in use (the UI sets it: options, preset, realm) */
+  /** the render distance in use (the UI sets it: preset, the map) */
   viewChunks: () => number = () => quality.get().renderDistance
   gap = performance.now()
   fps = document.createElement('div')

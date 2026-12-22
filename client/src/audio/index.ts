@@ -10,7 +10,7 @@ import type { SynthJob, SynthRequest, SynthResult } from './synth.worker'
 
 /**
  * Game audio: original block sounds (sfx.ts) for breaking, placing, footsteps and digging, effect
- * sounds (effects.ts: doors, pickups, clicks), the world's ambience (ambient.ts: birds, crickets, cave
+ * sounds (effects.ts: pickups, clicks, combat, the match's calls), the world's ambience (ambient.ts: birds, crickets, cave
  * drips and wind) and generative music (music.ts). No audio files; everything is made in idle time.
  * Browsers need a gesture first: the pointer-lock click on desktop, the first tap on phones.
  */
@@ -23,13 +23,11 @@ const STEP_VOLUME = 0.1
 const STEP_HEARING = 16
 const STEPS_AT_ONCE = 6
 const DIG_VOLUME = 0.07
-/** block sounds (placing, digging, breaking) at once: more wait (fast building in Creative stays clear) */
+/** block sounds (placing, digging, breaking) at once: more wait (fast building stays clear) */
 const BLOCK_SOUNDS_AT_ONCE = 8
 /** a tick of digging a little lower than the same block placed (cents): the tool chipping at it */
 const DIG_DETUNE = -150
 const EFFECT_VOLUME: Record<EffectName, number> = {
-  open: 0.2,
-  close: 0.22,
   pop: 0.12,
   click: 0.08,
   hit: 0.22,
@@ -38,83 +36,35 @@ const EFFECT_VOLUME: Record<EffectName, number> = {
   draw: 0.14,
   shoot: 0.2,
   thunk: 0.16,
-  block: 0.24,
   equip: 0.14,
   snap: 0.22,
   hurt: 0.18,
-  moo: 0.2,
-  oink: 0.18,
-  baa: 0.16,
-  cluck: 0.14,
-  snort: 0.14,
-  neigh: 0.15,
-  bark: 0.2,
-  meow: 0.14,
-  growl: 0.2,
-  groan: 0.2,
-  rattle: 0.16,
-  hiss: 0.22,
-  chitter: 0.15,
-  squelch: 0.18,
-  // content phase 8
-  xp: 0.1,
+  // the match's calls
   levelup: 0.2,
   enchant: 0.2,
   anvil: 0.18,
-  grind: 0.16,
   fireball: 0.22,
   splash: 0.2,
-  crackle: 0.14,
   wail: 0.18,
-  // content phase 10
-  hmm: 0.16,
   trade: 0.18,
   deny: 0.16,
   horn: 0.3,
   fanfare: 0.22,
-  fangs: 0.22,
-  cackle: 0.16,
-  roar: 0.24,
-  grunt: 0.18,
-  // content phase 11
   piston: 0.2,
   launch: 0.18,
-  craft: 0.16,
-  fizz: 0.14,
-  // content phase 12
   blink: 0.16,
-  shatter: 0.24,
-  brush: 0.14,
-  slurp: 0.2,
-  squeeze: 0.2,
   steam: 0.17,
-  drip: 0.12,
-  isle_pop: 0.13,
-  isle_chest: 0.2,
-  isle_lucky: 0.2,
-  isle_phase: 0.24,
-  isle_reward: 0.24,
-  isle_rare: 0.24,
-  isle_epic: 0.28,
-  isle_warn: 0.22,
-  achieve: 0.22,
-  reward: 0.24,
   // funny sounds: the jump's spring is heard often, so it is soft
   boing: 0.07,
   whee: 0.11,
   whoop: 0.11,
   bonk: 0.17,
   bloop: 0.13,
+  honk: 0.16,
+  popper: 0.18
 }
-/** each creature's sound (by mob type); a hurt one sounds the same, higher */
-const MOB_SOUND: Record<number, EffectName> = { 0: 'groan', 1: 'rattle', 2: 'squelch', 3: 'moo', 4: 'oink', 5: 'baa', 6: 'cluck', 7: 'snort', 8: 'bark', 33: 'neigh', 34: 'meow', 9: 'chitter', 10: 'squelch', 11: 'squelch', 12: 'groan', 13: 'rattle', 14: 'crackle', 15: 'wail', 16: 'squelch', 17: 'squelch', 18: 'groan', 19: 'hmm', 20: 'groan', 21: 'grunt', 22: 'grunt', 23: 'grunt', 24: 'cackle', 25: 'roar', 26: 'hmm', 30: 'blink', 31: 'roar', 32: 'groan' }
-/** creature sounds fade out over this distance (blocks) */
-const MOB_HEARING = 18
 // scratch
 const earPos = new THREE.Vector3()
-
-/** creature sounds (a third copy each: several creatures may call at once) */
-const MOB_SOUNDS = new Set<EffectName>(['moo', 'oink', 'baa', 'cluck', 'snort', 'neigh', 'bark', 'meow', 'growl', 'groan', 'rattle', 'hiss', 'chitter', 'squelch', 'crackle', 'wail', 'hmm', 'grunt', 'cackle', 'roar'])
 
 export default class Audio {
   constructor(camera: THREE.PerspectiveCamera) {
@@ -168,7 +118,7 @@ export default class Audio {
     this.breakBuffers = STEP_KINDS.map(() => [])
     this.stepBuffers = STEP_KINDS.map(() => [])
     const installEffect = (name: EffectName, buffer: AudioBuffer) => {
-      this.effects[name] = (MOB_SOUNDS.has(name) ? [0, 1, 2] : [0, 1]).map(() => {
+      this.effects[name] = [0, 1].map(() => {
         const a = route(new THREE.Audio(listener))
         a.setBuffer(buffer)
         a.setVolume(EFFECT_VOLUME[name])
@@ -235,7 +185,7 @@ export default class Audio {
   camera: THREE.PerspectiveCamera
   music!: Music
   ambient!: Ambient
-  /** the Sound Effects volume: block sounds, effects, creatures and the ambience */
+  /** the Sound Effects volume: block sounds, effects and the ambience */
   private sfx!: GainNode
   private effectsVolume = 1
   private place: Place | null = null
@@ -433,25 +383,6 @@ export default class Audio {
   playDig(group: SoundGroup, kind = -1) {
     if (this.muted || !this.ready) return
     this.startBlock(this.hitBuffers[this.materialOf(group, kind)], DIG_VOLUME, DIG_DETUNE + (Math.random() - 0.5) * 300)
-  }
-
-  /**
-   * A creature's sound at (x, y, z): quieter with distance (silent beyond MOB_HEARING), a little
-   * different each time; hurt ones higher, a boomer's fuse hisses.
-   */
-  playMobSound(type: number, kind: 'idle' | 'hurt' | 'fuse', x: number, y: number, z: number) {
-    if (this.muted || !this.playing) return
-    const name: EffectName | undefined = kind === 'fuse' ? 'hiss' : type === 8 && kind === 'hurt' ? 'growl' : MOB_SOUND[type]
-    if (!name) return
-    this.camera.getWorldPosition(earPos)
-    const d = Math.hypot(x - earPos.x, y - earPos.y, z - earPos.z)
-    if (d > MOB_HEARING) return
-    const sound = this.effects[name]?.find(a => !a.isPlaying)
-    if (!sound) return
-    const near = 1 - d / MOB_HEARING
-    sound.setVolume(EFFECT_VOLUME[name] * near * near * (kind === 'hurt' ? 1.2 : 1))
-    sound.detune = (kind === 'hurt' ? 350 : 0) + (Math.random() - 0.5) * 240
-    sound.play()
   }
 
   /**

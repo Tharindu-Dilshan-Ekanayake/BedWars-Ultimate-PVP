@@ -485,6 +485,31 @@ const drawIcons = (): Record<string, LazyIcon> => {
       { shape: circle(6, 7, 1), pal: { o: '#ffffff', d: '#ffffff', m: '#ffffff', l: '#ffffff' } }
     ]),
     egg: render([{ shape: (x, y) => ((x - 8) / 4.2) ** 2 + ((y - 9) / (y < 9 ? 5.6 : 4.6)) ** 2 <= 1, pal: { o: '#4a3a28', d: '#d8c2a0', m: '#efe0c4', l: '#ffffff' } }]),
+    // BedWars' thrown things (sim/bedwars.ts SHOP): the fireball (a blazing ball, its flames streaming up
+    // behind it), a speckled egg, a violet pearl
+    blast_orb: render([
+      { shape: any(seg(7, 10, 12.5, 3.5, 2.6), seg(7, 10, 14, 7, 1.6), seg(7, 10, 9.5, 1.8, 1.5)), pal: { o: '#4a0800', d: '#c81e00', m: '#f05010', l: '#ff8a20' } },
+      { shape: any(seg(7, 10, 11.5, 4.5, 1.5), seg(7, 10, 12.5, 7.5, 0.9)), pal: { o: '#e04a08', d: '#ff9a20', m: '#ffc040', l: '#ffe080' } },
+      { shape: circle(7, 10, 4.4), pal: { o: '#3a0c00', d: '#c84008', m: '#f88a18', l: '#ffd060' } },
+      { shape: circle(6, 9, 1.8), pal: { o: '#ffe8a0', d: '#ffe8a0', m: '#fff4c8', l: '#ffffff' } }
+    ]),
+    bridge_egg: render([
+      { shape: (x, y) => ((x - 8) / 4.2) ** 2 + ((y - 9) / (y < 9 ? 5.6 : 4.6)) ** 2 <= 1, pal: { o: '#3a2a18', d: '#c8a878', m: '#e8d4a8', l: '#fff6e0' } },
+      { shape: any(circle(6.5, 7, 0.9), circle(9.5, 9.5, 0.9), circle(7, 12, 0.8), circle(10, 6, 0.7)), pal: { o: '#5a3a90', d: '#5a3a90', m: '#7a5ab8', l: '#9a7ad8' } }
+    ]),
+    knockback_stick: render([
+      { shape: seg(3.5, 12.5, 12.5, 3.5, 0.9), pal: HANDLE },
+      { shape: any(circle(12, 4, 1.6), circle(4, 12, 1.2)), pal: { o: '#5a2a90', d: '#8a50d0', m: '#b080f0', l: '#e8d8ff' } }
+    ]),
+    warp_pearl: render([
+      { shape: circle(8, 8.5, 5), pal: { o: '#180a30', d: '#3a1a70', m: '#6a3ab0', l: '#b080f0' } },
+      { shape: circle(6.5, 7, 1.4), pal: { o: '#e8d8ff', d: '#e8d8ff', m: '#f4ecff', l: '#ffffff' } }
+    ]),
+    // a little wool tower: battlements on top, a ladder up its front
+    popup_tower: render([
+      { shape: (x, y) => (x >= 4 && x <= 11 && y >= 5 && y <= 14) || (x >= 3 && x <= 12 && y >= 2 && y <= 4 && (x <= 4 || x === 7 || x === 8 || x >= 11)), pal: { o: '#3a3a44', d: '#b8b8c4', m: '#e2e2ea', l: '#ffffff' } },
+      { shape: (x, y) => y >= 7 && y <= 14 && (x === 6 || x === 9 || (x > 6 && x < 9 && y % 2 === 0)), pal: HANDLE }
+    ]),
     fried_egg: render([
       { shape: any(circle(8, 8.5, 5.4), circle(5, 6, 2.5), circle(11, 11, 2.6)), pal: { o: '#6a6a60', d: '#e4e2d8', m: '#f6f4ec', l: '#ffffff' } },
       { shape: circle(8.5, 8.5, 2.3), pal: { o: '#6a4a08', d: '#e0a020', m: '#f6c030', l: '#fff0a0' } }

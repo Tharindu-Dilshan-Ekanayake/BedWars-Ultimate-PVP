@@ -9,147 +9,221 @@
     />
     <meta
       name="description"
-      content="Build A Fort: an original voxel building game made with Three.js + TypeScript. One big ground, 8 builders: build big forts together in your browser!"
+      content="Bed Battles: an original voxel PvP game made with Three.js + TypeScript. Four or eight teams on floating islands: protect your bed, break the others!"
     />
-    <title>Build A Fort</title>
+    <title>Bed Battles</title>
     <!-- Boxity SDK: loads beside the game's own code (async: on a slow phone it took 2 s, and held the game's script back all that time). The game starts its engine meanwhile and waits for it (window.__sdkLoad) only before its first SDK call (boxity.init in src/main.ts) -->
     <script>window.__sdkLoad = new Promise(function (done) { window.__sdkLoaded = done })</script>
     <!-- (fetchpriority: an async script is fetched at low priority, behind the game's own code: 2 to 2.8 s on a phone on 4G, and the way into a room waits for it) -->
     <script async fetchpriority="high" src="https://sdk.bloxity.io/v1/legion-sdk.min.js" onload="__sdkLoaded(true)" onerror="__sdkLoaded(false)"></script>
     <!-- the way into a room (src/network warmJoin) asks these servers first thing: their connections are opened now, while the game's code downloads. Quick Play's server; the matchmaker twice: the SDK asks it without cookies, the Colyseus client with them -->
-    <link rel="preconnect" href="https://build-a-fort.host.bloxity.io" crossorigin />
+    <link rel="preconnect" href="https://bed-battles.host.bloxity.io" crossorigin />
     <link rel="preconnect" href="https://play.bloxity.io" crossorigin />
     <link rel="preconnect" href="https://play.bloxity.io" />
     <!-- the boot screen: styled from the first byte (the game's stylesheet comes with its script), nothing unstyled shows -->
     <style>
       /* no scroll bar: the game's (hidden) page under the boot screen still takes room until its stylesheet arrives */
-      html, body { margin: 0; height: 100%; background: #0d1426; overflow: hidden; }
-      body:not(.ready) > :not(#boot):not(script) { visibility: hidden !important; }
-      #boot {
-        position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-        color: #f2f2f2; font-family: 'Pixelify Sans', 'Trebuchet MS', Verdana, sans-serif; user-select: none; overflow: hidden;
-        background: linear-gradient(#1d3266 0%, #3f5ba0 34%, #b8708a 66%, #f0a465 86%, #ffd08a 100%);
-        transition: opacity 0.6s ease; --p: 4%;
+      html, body { margin: 0; height: 100%; background: #0b1030; overflow: hidden; }
+      body:not(.ready) > :not(#boot):not(#bw-art):not(script) { visibility: hidden !important; }
+      #bw-art { position: absolute; width: 0; height: 0; overflow: hidden; }
+      /* the loading look (.ls): the boot screen, and the game's entering and connect screens (ui/loadScene.ts),
+         which use these rules too: they stay with the page. Night over the void, the four teams' islands, and a
+         wool bridge built across as it loads (--p: how far). Only transforms, opacity and one clip move:
+         nothing heavy for a slow phone. --u: one block */
+      .ls {
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+        color: #f2f2f2; font-family: 'Pixelify Sans', 'Trebuchet MS', Verdana, sans-serif; user-select: none; -webkit-user-select: none; overflow: hidden;
+        background: radial-gradient(ellipse 60% 34% at 50% 64%, #ff8a6b30, #0000 70%), linear-gradient(#060a22 0%, #121b4a 36%, #2c2766 60%, #4a2a6a 76%, #190f33 100%);
+        --p: 4%; --u: min(14px, calc(92vw / 44), calc(100vh / 36));
       }
+      #boot { z-index: 1000; transition: opacity 0.6s ease; }
       #boot.gone { opacity: 0; pointer-events: none; }
-      #boot .stars { position: absolute; inset: 0 0 45% 0; background-image:
-        radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent), radial-gradient(1px 1px at 72% 12%, #fff 50%, transparent),
-        radial-gradient(2px 2px at 34% 30%, #fff8 50%, transparent), radial-gradient(1px 1px at 86% 34%, #fff 50%, transparent),
-        radial-gradient(1px 1px at 52% 8%, #fffc 50%, transparent), radial-gradient(2px 2px at 22% 44%, #fff6 50%, transparent),
-        radial-gradient(1px 1px at 64% 40%, #fff 50%, transparent), radial-gradient(1px 1px at 92% 20%, #fffa 50%, transparent);
-        animation: boot-twinkle 4s ease-in-out infinite alternate; }
-      #boot .hills { position: absolute; left: 0; right: 0; bottom: 0; height: 22vh; background:
-        linear-gradient(#0000, #0000 30%, #1b2a1e 30%) , repeating-linear-gradient(90deg, #22361f 0 48px, #1d301b 48px 96px);
-        clip-path: polygon(0 60%, 8% 60%, 8% 45%, 18% 45%, 18% 55%, 30% 55%, 30% 35%, 40% 35%, 40% 50%, 55% 50%, 55% 40%, 66% 40%, 66% 58%, 78% 58%, 78% 42%, 90% 42%, 90% 52%, 100% 52%, 100% 100%, 0 100%); opacity: 0.9; }
-      #boot h1 { margin: 0; z-index: 1; font-size: clamp(34px, 7vw, 64px); letter-spacing: 3px; color: #ffe08a; text-align: center;
-        text-shadow: 3px 3px 0 #8a4f16, 6px 6px 0 #3d230b, 0 0 28px #ffb85a66; }
-      #boot .bar { z-index: 1; width: min(300px, 70vw); height: 12px; background: #2a1a0e; border: 2px solid #000; box-shadow: 0 0 0 2px #8a5a36; position: relative; overflow: hidden; }
-      #boot .bar > div { height: 100%; width: 4%; background: linear-gradient(#ffe08a, #f2b544 60%, #c98a22); transition: width 0.35s ease; }
-      #boot .bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #0000, #fff3, #0000); animation: boot-shine 1.4s linear infinite; }
-      #boot .step { z-index: 1; font-size: 15px; color: #fff3dc; min-height: 18px; text-shadow: 1px 1px 0 #000; }
-      /* (not the item tooltip's look: style.css .tip, which comes with the game's stylesheet) */
-      #boot .tip { position: absolute; bottom: 4vh; z-index: 1; font-size: 13px; line-height: 1.35; color: #e8eadf; text-shadow: 1px 1px 0 #000; padding: 0 16px; text-align: center;
-        max-width: none; background: none; border: 0; outline: 0; pointer-events: none; }
+      .ls-stars, .ls-stars::after { position: absolute; inset: 0 0 42% 0; background-image:
+        radial-gradient(1px 1px at 12% 18%, #fff 50%, #0000), radial-gradient(1px 1px at 72% 12%, #fff 50%, #0000),
+        radial-gradient(2px 2px at 34% 30%, #fff9 50%, #0000), radial-gradient(1px 1px at 86% 34%, #fff 50%, #0000),
+        radial-gradient(1px 1px at 52% 8%, #fffc 50%, #0000), radial-gradient(2px 2px at 22% 44%, #fff7 50%, #0000),
+        radial-gradient(1px 1px at 64% 40%, #fff 50%, #0000), radial-gradient(1px 1px at 92% 20%, #fffa 50%, #0000);
+        animation: ls-twinkle 4s ease-in-out infinite alternate; }
+      .ls-stars::after { content: ''; inset: 0; animation-delay: -2s; background-image:
+        radial-gradient(1px 1px at 6% 36%, #fffb 50%, #0000), radial-gradient(2px 2px at 44% 16%, #fff8 50%, #0000),
+        radial-gradient(1px 1px at 28% 6%, #fff 50%, #0000), radial-gradient(1px 1px at 80% 6%, #fffc 50%, #0000),
+        radial-gradient(2px 2px at 96% 46%, #fff7 50%, #0000), radial-gradient(1px 1px at 58% 26%, #fffb 50%, #0000); }
+      /* (glow: a gradient, no blur filter) */
+      .ls-moon { position: absolute; top: 9%; right: 13%; width: 54px; height: 54px; border-radius: 50%;
+        background: radial-gradient(circle at 34% 38%, #0000 0 5px, #d9d2bd33 6px 9px, #0000 10px), radial-gradient(circle at 66% 64%, #0000 0 4px, #d9d2bd40 5px 7px, #0000 8px),
+          radial-gradient(circle at 36% 34%, #fffbea, #f1e6c4 60%, #d8c99c); }
+      .ls-moon::before { content: ''; position: absolute; inset: -40px; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, #fff2c430, #0000); }
+      .ls-cloud { position: absolute; left: 0; top: 72%; width: 34vw; height: max(26px, 4vw); background: #c9bcff1a; animation: ls-drift 90s linear infinite;
+        clip-path: polygon(0 62%, 10% 62%, 10% 32%, 28% 32%, 28% 0, 60% 0, 60% 22%, 78% 22%, 78% 50%, 100% 50%, 100% 100%, 0 100%); }
+      .ls-cloud.c2 { top: 82%; width: 48vw; background: #c9bcff12; animation-duration: 120s; animation-delay: -70s; }
+      .ls-cloud.c3 { top: 60%; width: 20vw; animation-duration: 70s; animation-delay: -30s; }
+      .ls-head { z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+      /* the name in blocks (index.html #bw-logo, "BED BATTLES"): the same in every browser, no font to wait for */
+      .ls-logo { position: relative; margin: 0; line-height: 0; }
+      .ls-logo::before { content: ''; position: absolute; inset: -40% -10%; z-index: -1; background: radial-gradient(closest-side, #ff7a5a2e, #0000); }
+      .ls-logo svg { width: min(640px, 90vw, 111vh); aspect-ratio: 63 / 8; overflow: visible; }
+      .ls-tag { display: flex; align-items: center; gap: 6px; font-size: clamp(11px, 2.4vw, 14px); letter-spacing: 3px; text-transform: uppercase; color: #d8d0ff; text-shadow: 1px 1px 0 #000; }
+      .ls-tag span { margin: 0 8px; }
+      .ls-tag i { width: 9px; height: 9px; box-shadow: inset 0 -2px 0 #0005, 0 0 0 1px #000a; }
+      .ls-tag .t1 { background: #ff5a5a; } .ls-tag .t2 { background: #5a8cff; } .ls-tag .t3 { background: #5ae05a; } .ls-tag .t4 { background: #ffd23c; }
+      .bw-scene { position: relative; z-index: 1; display: flex; flex: none; width: calc(var(--u) * 44); height: calc(var(--u) * 16); margin-top: calc(var(--u) * 4);
+        animation: ls-bob 6s ease-in-out infinite alternate; }
+      .bw-scene .isl { position: relative; flex: none; width: calc(var(--u) * 16); height: 100%; overflow: visible; }
+      .isl.r { color: #ff5a5a; } .isl.b { color: #5a8cff; } .isl.g { color: #5ae05a; } .isl.y { color: #ffd23c; }
+      .bw-scene .back { position: absolute; z-index: -1; top: calc(var(--u) * -5); width: calc(var(--u) * 8); height: calc(var(--u) * 8); opacity: 0.42;
+        animation: ls-bob 7s ease-in-out -3s infinite alternate-reverse; }
+      .back.g { left: calc(var(--u) * 11); } .back.y { right: calc(var(--u) * 11); }
+      .bridge { position: relative; flex: 1; }
+      .bridge::before, .bridge > b { content: ''; position: absolute; left: 0; right: 0; top: calc(var(--u) * 6); height: var(--u); }
+      /* where it goes, then the blocks laid (red wool), up to --p */
+      .bridge::before { background: conic-gradient(from 90deg at 1px 1px, #0000 25%, #ffffff30 0) 0 0 / var(--u) var(--u), #ffffff0b; }
+      .bridge > b { background: linear-gradient(90deg, #0000 calc(100% - 1px), #0006 0) 0 0 / var(--u) 100%, linear-gradient(#fff3 0 18%, #0000 0 76%, #0003 0), #e0483f;
+        clip-path: inset(0 calc(100% - var(--p)) 0 0); transition: clip-path 0.35s ease; }
+      /* the builder at the end of the bridge, and the block it lays next */
+      .walker { position: absolute; inset: 0; transform: translateX(var(--p)); transition: transform 0.35s ease; }
+      .walker svg { position: absolute; left: calc(var(--u) * -2.5); top: calc(var(--u) * 2); width: calc(var(--u) * 2.4); height: calc(var(--u) * 4); overflow: visible;
+        animation: ls-place 0.7s steps(2) infinite; }
+      .walker::after { content: ''; position: absolute; left: 0; top: calc(var(--u) * 6); width: var(--u); height: var(--u); background: #e0483f; opacity: 0;
+        animation: ls-pop 0.7s ease-out infinite; }
+      .ls-info { z-index: 1; display: flex; justify-content: center; gap: 10px; max-width: 88vw; min-height: 18px; font-size: 15px; color: #fff3dc; text-shadow: 1px 1px 0 #000; }
+      .ls-info .pct { color: #ffd66b; }
+      /* (not the item tooltip: style.css .tip) */
+      .ls-tip { position: absolute; z-index: 1; left: 50%; bottom: calc(4vh + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: max-content; max-width: 88vw; box-sizing: border-box;
+        padding: 7px 14px; font-size: 13px; line-height: 1.35; color: #e6e2f6; text-align: center; background: #0a0820a8; border: 1px solid #ffffff1f; border-radius: 6px; }
+      .ls-tip b { margin-right: 8px; color: #ffd66b; letter-spacing: 1px; }
       #boot .fail { z-index: 1; max-width: min(460px, 88vw); font-size: 14px; line-height: 1.5; color: #f4f0e6; text-shadow: 1px 1px 0 #000; }
       #boot .fail ul { margin: 0 0 16px; padding-left: 22px; }
       #boot .fail button { display: block; margin: 0 auto; font: inherit; font-size: 16px; color: #fff; background: #d08a2a; border: 2px solid #000;
         box-shadow: inset 0 -3px 0 #8a5a16, 0 0 0 2px #6b4a2a; padding: 8px 30px; cursor: pointer; }
-      @keyframes boot-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-      @keyframes boot-twinkle { from { opacity: 0.55; } to { opacity: 1; } }
-      /* the fort that builds itself as the game loads (--p: how much is in; the enter screen, ui/enterScreen.ts,
-         shows it too: these rules stay with the page). A 16 x 10 grid of 15 px blocks: two towers, the wall, a gate.
-         Only transforms, opacity and one clip move: nothing heavy for a slow phone. */
-      .fort { position: relative; z-index: 1; width: 240px; height: 150px; margin-top: 34px; flex: none; }
-      .fort::after { content: ''; position: absolute; left: -36px; right: -36px; bottom: -12px; height: 12px;
-        background: linear-gradient(#7ccc48 0 4px, #5aa833 4px 6px, #8a5a36 6px); }
-      .fort .ghost, .fort .stone { position: absolute; inset: 0; clip-path: polygon(0 100%, 0 0, 6.25% 0, 6.25% 10%, 12.5% 10%, 12.5% 0, 18.75% 0, 18.75% 10%, 25% 10%, 25% 0, 31.25% 0, 31.25% 40%, 37.5% 40%, 37.5% 30%, 43.75% 30%, 43.75% 40%, 56.25% 40%, 56.25% 30%, 62.5% 30%, 62.5% 40%, 68.75% 40%, 68.75% 0, 75% 0, 75% 10%, 81.25% 10%, 81.25% 0, 87.5% 0, 87.5% 10%, 93.75% 10%, 93.75% 0, 100% 0, 100% 100%); }
-      .fort .ghost { background: conic-gradient(from 90deg at 1px 1px, #0000 25%, #ffffff30 0) 0 0 / 15px 15px, #10204a55; }
-      .fort .rise { position: absolute; inset: 0; clip-path: inset(calc(100% - var(--p, 4%)) 0 0 0); transition: clip-path 0.35s ease; }
-      .fort .stone, .fort .drop { background: conic-gradient(from 90deg at 2px 2px, #0000 25%, #5b5b6a 0) 0 0 / 15px 15px,
-        linear-gradient(90deg, #0000 0 33.3%, #ffffff14 0 66.6%, #0000001c 0) 0 0 / 45px 30px, linear-gradient(#ffffff10 0 50%, #0000 0) 0 0 / 90px 30px, #a9a9b6; }
-      .fort .gate { position: absolute; left: 40.625%; width: 18.75%; top: 60%; bottom: 0; border-radius: 50% 50% 0 0 / 40% 40% 0 0;
-        background: repeating-linear-gradient(90deg, #7a4b25 0 7px, #5c371a 7px 9px); box-shadow: inset 0 0 0 3px #3b2513; }
-      .fort .slit { position: absolute; top: 30%; width: 6px; height: 20px; margin-left: -3px; background: #22182c; border-radius: 3px 3px 0 0; }
-      .fort .flag { position: absolute; top: -34px; width: 3px; height: 34px; margin-left: -1.5px; background: #5a3b1e; }
-      .fort .l { left: 15.625%; }
-      .fort .r { left: 84.375%; }
-      .fort .flag::after { content: ''; position: absolute; left: 3px; top: 1px; width: 24px; height: 15px; background: #e0483f;
-        clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 0 50%; animation: fort-wave 1.6s ease-in-out infinite alternate; }
-      .fort .flag.r::after { background: #f2c14a; animation-delay: -0.8s; }
-      .fort .drop { position: absolute; left: 0; bottom: var(--p, 4%); width: 15px; height: 15px; opacity: 0; transition: bottom 0.35s ease; animation: fort-drop 4.8s linear infinite; }
-      @keyframes fort-wave { from { transform: scaleX(0.82) skewY(-6deg); } to { transform: scaleX(1) skewY(6deg); } }
-      @keyframes fort-drop {
-        0.00% { transform: translate(15px, -80px); opacity: 0; animation-timing-function: ease-in; }
-        3.00% { opacity: 1; }
-        11.67% { transform: translate(15px, 0); opacity: 1; }
-        16.17% { transform: translate(15px, 0); opacity: 0; }
-        16.67% { transform: translate(195px, -80px); opacity: 0; animation-timing-function: ease-in; }
-        19.67% { opacity: 1; }
-        28.33% { transform: translate(195px, 0); opacity: 1; }
-        32.83% { transform: translate(195px, 0); opacity: 0; }
-        33.33% { transform: translate(45px, -80px); opacity: 0; animation-timing-function: ease-in; }
-        36.33% { opacity: 1; }
-        45.00% { transform: translate(45px, 0); opacity: 1; }
-        49.50% { transform: translate(45px, 0); opacity: 0; }
-        50.00% { transform: translate(210px, -80px); opacity: 0; animation-timing-function: ease-in; }
-        53.00% { opacity: 1; }
-        61.67% { transform: translate(210px, 0); opacity: 1; }
-        66.17% { transform: translate(210px, 0); opacity: 0; }
-        66.67% { transform: translate(0px, -80px); opacity: 0; animation-timing-function: ease-in; }
-        69.67% { opacity: 1; }
-        78.33% { transform: translate(0px, 0); opacity: 1; }
-        82.83% { transform: translate(0px, 0); opacity: 0; }
-        83.33% { transform: translate(180px, -80px); opacity: 0; animation-timing-function: ease-in; }
-        86.33% { opacity: 1; }
-        95.00% { transform: translate(180px, 0); opacity: 1; }
-        99.50% { transform: translate(180px, 0); opacity: 0; }
-      }
+      #boot[data-failed] .walker { display: none; }
+      @keyframes ls-twinkle { from { opacity: 0.5; } to { opacity: 1; } }
+      @keyframes ls-drift { from { transform: translateX(-100%); } to { transform: translateX(100vw); } }
+      @keyframes ls-bob { from { transform: translateY(0); } to { transform: translateY(-6px); } }
+      @keyframes ls-place { to { transform: translateY(calc(var(--u) * 0.2)); } }
+      @keyframes ls-pop { 0% { opacity: 0; transform: scale(0.4); } 40% { opacity: 0.85; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
       /* a phone held sideways: little room up and down */
       @media (max-height: 430px) {
-        #boot { gap: 10px; }
-        .fort { transform: scale(0.62); margin: -14px 0 -22px; }
+        .ls { gap: 8px; padding-bottom: 30px; box-sizing: border-box; --u: min(14px, calc(92vw / 44), calc(100vh / 42)); }
+        .ls-logo svg { width: min(640px, 93vh); }
+        .ls-moon { top: 6%; right: 7%; width: 40px; height: 40px; }
+        .ls-tip { bottom: calc(2vh + env(safe-area-inset-bottom, 0px)); font-size: 12px; padding: 4px 10px; }
       }
       @media (prefers-reduced-motion: reduce) {
-        #boot .bar::after, #boot .stars, .fort .flag::after { animation: none; }
-        .fort .drop { display: none; }
+        .ls-stars, .ls-stars::after, .ls-cloud, .bw-scene, .bw-scene .back, .walker svg, .walker::after { animation: none; }
       }
     </style>
   </head>
   <body>
-    <div id="boot" aria-live="polite">
-      <div class="stars"></div>
-      <div class="hills"></div>
-      <h1>BUILD A FORT</h1>
-      <div class="fort" aria-hidden="true"><div class="ghost"></div><div class="rise"><div class="stone"></div><i class="slit l"></i><i class="slit r"></i><i class="gate"></i></div><i class="flag l"></i><i class="flag r"></i><i class="drop"></i></div>
-      <div class="bar"><div></div></div>
-      <div class="step">Loading...</div>
-      <div class="tip"></div>
+    <!-- the loading look's art (index.html .ls), drawn once and used by every loading screen: an island with its
+         team's bed and banner (its colour: the color of the <svg> using it), and the bridge builder -->
+    <svg id="bw-art" aria-hidden="true" focusable="false">
+      <symbol id="bw-isl" viewBox="0 0 16 16" shape-rendering="crispEdges">
+        <path fill="#787889" d="M2 9h12v1h-1v1h-1v1h-1v1h-1v1H9v1H7v-1H6v-1H5v-1H4v-1H3v-1H2z"/>
+        <path fill="#5d5d6e" d="M9 9h5v1h-1v1h-1v1h-1v1h-1v1H9z"/>
+        <path fill="#e2c3a2" d="M4 10h.7v.7H4zm2.6 2h.7v.7h-.7zm4.2-1.6h.7v.7h-.7z"/>
+        <path fill="#f4cf52" d="M8 13h.7v.7H8zm-2-3.3h.6v.6H6z"/>
+        <path fill="#6ee6e0" d="M11.6 9.6h.6v.6h-.6z"/>
+        <path fill="#8a5a36" d="M0 7h16v1h-1v1H1V8H0z"/>
+        <path fill="#71462a" d="M10 7h6v1h-1v1h-5z"/>
+        <rect y="6" width="16" height="1" fill="#59b33a"/>
+        <rect y="6" width="16" height=".3" fill="#8ade5c"/>
+        <path fill="#479530" d="M2 7h1v.5H2zm4 0h1.5v.6H6zm5 0h2v.4h-2zm3.5 0h1v.7h-1z"/>
+        <path fill="#5b3a1e" d="M2.2 5.4h.6V6h-.6zm5 0h.6V6h-.6z"/>
+        <rect x="2" y="4.6" width="6" height=".8" fill="#8a5a36"/>
+        <rect x="2" y="3.9" width="6" height=".8" fill="#efe9dc"/>
+        <rect x="4" y="3.7" width="4" height="1.2" fill="currentColor"/>
+        <rect x="4" y="4.5" width="4" height=".4" fill="#000" opacity=".22"/>
+        <rect x="4" y="3.7" width=".4" height="1.2" fill="#fff" opacity=".3"/>
+        <rect x="2.2" y="3.3" width="1.6" height=".8" fill="#fffaf0"/>
+        <circle cx="12.85" cy="2.2" r="2.6" fill="#ffd66b" opacity=".08"/>
+        <circle cx="12.85" cy="2.2" r="1.5" fill="#ffd66b" opacity=".16"/>
+        <rect x="12.6" y="2.6" width=".5" height="3.4" fill="#5b3a1e"/>
+        <rect x="12.2" y="1.4" width="1.3" height=".3" fill="#3a2a1a"/>
+        <rect x="12.3" y="1.7" width="1.1" height="1" fill="#ffd66b"/>
+        <rect x="13.1" y="3" width="1.5" height="1.1" fill="currentColor"/>
+      </symbol>
+      <symbol id="bw-logo" viewBox="0 0 63 8" shape-rendering="crispEdges">
+        <defs><pattern id="bw-face" width="1" height="1" patternUnits="userSpaceOnUse"><rect width="1" height="1" fill="#fff1cf"/><rect width="1" height=".18" fill="#fff"/><rect y=".82" width="1" height=".18" fill="#e3bf7c"/><rect x=".86" width=".14" height="1" fill="#efd295"/></pattern><path id="bw-letters" d="M0 0h4v1h-4zM0 1h1v1h-1zM4 1h1v1h-1zM0 2h1v1h-1zM4 2h1v1h-1zM0 3h4v1h-4zM0 4h1v1h-1zM4 4h1v1h-1zM0 5h1v1h-1zM4 5h1v1h-1zM0 6h4v1h-4zM6 0h5v1h-5zM6 1h1v1h-1zM6 2h1v1h-1zM6 3h4v1h-4zM6 4h1v1h-1zM6 5h1v1h-1zM6 6h5v1h-5zM12 0h4v1h-4zM12 1h1v1h-1zM16 1h1v1h-1zM12 2h1v1h-1zM16 2h1v1h-1zM12 3h1v1h-1zM16 3h1v1h-1zM12 4h1v1h-1zM16 4h1v1h-1zM12 5h1v1h-1zM16 5h1v1h-1zM12 6h4v1h-4zM21 0h4v1h-4zM21 1h1v1h-1zM25 1h1v1h-1zM21 2h1v1h-1zM25 2h1v1h-1zM21 3h4v1h-4zM21 4h1v1h-1zM25 4h1v1h-1zM21 5h1v1h-1zM25 5h1v1h-1zM21 6h4v1h-4zM28 0h3v1h-3zM27 1h1v1h-1zM31 1h1v1h-1zM27 2h1v1h-1zM31 2h1v1h-1zM27 3h5v1h-5zM27 4h1v1h-1zM31 4h1v1h-1zM27 5h1v1h-1zM31 5h1v1h-1zM27 6h1v1h-1zM31 6h1v1h-1zM33 0h5v1h-5zM35 1h1v1h-1zM35 2h1v1h-1zM35 3h1v1h-1zM35 4h1v1h-1zM35 5h1v1h-1zM35 6h1v1h-1zM39 0h5v1h-5zM41 1h1v1h-1zM41 2h1v1h-1zM41 3h1v1h-1zM41 4h1v1h-1zM41 5h1v1h-1zM41 6h1v1h-1zM45 0h1v1h-1zM45 1h1v1h-1zM45 2h1v1h-1zM45 3h1v1h-1zM45 4h1v1h-1zM45 5h1v1h-1zM45 6h5v1h-5zM51 0h5v1h-5zM51 1h1v1h-1zM51 2h1v1h-1zM51 3h4v1h-4zM51 4h1v1h-1zM51 5h1v1h-1zM51 6h5v1h-5zM58 0h4v1h-4zM57 1h1v1h-1zM57 2h1v1h-1zM58 3h3v1h-3zM61 4h1v1h-1zM61 5h1v1h-1zM57 6h4v1h-4z"/></defs>
+        <use href="#bw-letters" y=".62" fill="#3a0b10"/>
+        <use href="#bw-letters" y=".34" fill="#c0392f"/>
+        <use href="#bw-letters" fill="url(#bw-face)"/>
+      </symbol>
+      <symbol id="bw-guy" viewBox="0 0 12 20" shape-rendering="crispEdges">
+        <rect x="3" y="13" width="4" height="5.5" fill="#2f3a66"/>
+        <rect x="3" y="18.5" width="4.6" height="1.5" fill="#1d1d24"/>
+        <rect x="3" y="6" width="4" height="7" fill="#c2362f"/>
+        <rect x="3" y="6" width="1" height="7" fill="#000" opacity=".2"/>
+        <rect x="2" width="6" height="6" fill="#e8b48a"/>
+        <rect x="2" width="6" height="1.8" fill="#3b2414"/>
+        <rect x="2" y="1.8" width="1.6" height="2" fill="#3b2414"/>
+        <rect x="6.4" y="2.6" width="1" height="1.2" fill="#1d1d24"/>
+        <rect x="5" y="7" width="4" height="2" fill="#c2362f"/>
+        <rect x="5" y="8.4" width="4" height=".6" fill="#000" opacity=".2"/>
+        <rect x="9" y="7" width="1.4" height="2" fill="#e8b48a"/>
+        <rect x="9.6" y="5.2" width="2.4" height="2.4" fill="#e0483f"/>
+        <rect x="9.6" y="5.2" width="2.4" height=".5" fill="#fff" opacity=".3"/>
+      </symbol>
+      <!-- a bed from the side, its head on the left: oak frame, pillow, blanket in the team's colour (the svg's color) -->
+      <symbol id="bw-bed" viewBox="0 0 20 10" shape-rendering="crispEdges">
+        <rect y="1" width="2" height="9" fill="#8a5a36"/>
+        <rect y="1" width="2" height="1" fill="#c08a56"/>
+        <rect x="1" y="2" width="1" height="8" fill="#000" opacity=".22"/>
+        <rect x="18" y="4" width="2" height="6" fill="#8a5a36"/>
+        <rect x="18" y="4" width="2" height="1" fill="#c08a56"/>
+        <rect x="19" y="5" width="1" height="5" fill="#000" opacity=".22"/>
+        <rect x="2" y="5" width="16" height="2" fill="#efe9dc"/>
+        <rect x="2" y="7" width="16" height="1" fill="#8a5a36"/>
+        <rect x="2" y="8" width="1" height="2" fill="#5b3a1e"/>
+        <rect x="17" y="8" width="1" height="2" fill="#5b3a1e"/>
+        <rect x="2" y="3" width="4" height="2" fill="#fffaf0"/>
+        <rect x="2" y="4.3" width="4" height=".7" fill="#d9d0bd"/>
+        <rect x="6" y="4" width="12" height="3" fill="currentColor"/>
+        <rect x="6" y="4" width="12" height=".7" fill="#fff" opacity=".32"/>
+        <rect x="6" y="6.3" width="12" height=".7" fill="#000" opacity=".25"/>
+        <rect x="6" y="4" width=".7" height="3" fill="#fff" opacity=".2"/>
+      </symbol>
+    </svg>
+    <div id="boot" class="ls" aria-live="polite">
+      <div class="ls-stars"></div><i class="ls-moon"></i><i class="ls-cloud c1"></i><i class="ls-cloud c2"></i><i class="ls-cloud c3"></i>
+      <div class="ls-head">
+        <h1 class="ls-logo"><svg viewBox="0 0 63 8" role="img" aria-label="Bed Battles"><use href="#bw-logo" width="63" height="8"/></svg></h1>
+        <div class="ls-tag"><i class="t1"></i><i class="t2"></i><span>Protect your bed · Break theirs</span><i class="t3"></i><i class="t4"></i></div>
+      </div>
+      <div class="bw-scene" aria-hidden="true"><svg class="isl back g" viewBox="0 0 16 16"><use href="#bw-isl" width="16" height="16"/></svg><svg class="isl back y" viewBox="0 0 16 16"><use href="#bw-isl" width="16" height="16" transform="matrix(-1 0 0 1 16 0)"/></svg><svg class="isl r" viewBox="0 0 16 16"><use href="#bw-isl" width="16" height="16"/></svg><div class="bridge"><b></b><div class="walker"><svg viewBox="0 0 12 20"><use href="#bw-guy" width="12" height="20"/></svg></div></div><svg class="isl b" viewBox="0 0 16 16"><use href="#bw-isl" width="16" height="16" transform="matrix(-1 0 0 1 16 0)"/></svg></div>
+      <div class="ls-info"><span class="step">Loading...</span><span class="pct"></span></div>
+      <div class="ls-tip"><b>TIP</b><span></span></div>
     </div>
     <script>
-      // a tip while it loads, and the bar creeping on until the game takes it over (src/boot.ts)
+      // a tip while it loads, and the bridge creeping on until the game takes it over (src/boot.ts)
       ;(function () {
         var tips = [
-          'Tip: everyone in your room builds on one big ground: team up and build a huge fort',
-          'Tip: everything you build stays with the room, there the next time you come',
-          'Tip: the inventory has every block: castle stone, painted blocks, cars, sofas and more',
-          'Tip: double-tap Jump to fly',
-          'Tip: With Friends (in the Esc menu) makes a room for you and your friends',
-          'Tip: lamps and lanterns light up your fort at night'
+          'Protect your bed: while it stands, you come back after every death',
+          'Iron and gold pile up at your island\'s generator; diamonds on the side islands, jade in the middle',
+          'Buy blocks, weapons and armour at your island\'s shop stand',
+          'Team upgrades cost diamonds and help everyone on your team',
+          'Cover your bed in wool, then glass or obsidian: blasts do not break glass or obsidian',
+          'A Bridge Egg lays a wool bridge, a Pop-up Tower builds a tower round you',
+          'Lit TNT can be broken in time to put it out',
+          'Start a chat line with ! to talk to your team only',
+          'A knockback stick throws enemies off the edge',
+          'Hold Tab (on a phone: tap the board) to see everyone\'s kills and beds'
         ]
+        // (the game's entering screen shows them too: ui/enterScreen.ts)
+        window.__bootTips = tips
         var b = document.getElementById('boot')
-        b.querySelector('.tip').textContent = tips[Math.floor(Math.random() * tips.length)]
-        var bar = b.querySelector('.bar > div'), w = 4
-        window.__bootTimer = setInterval(function () { w += (70 - w) * 0.06; bar.style.width = w.toFixed(1) + '%'; b.style.setProperty('--p', w.toFixed(1) + '%') }, 120)
-        // the game cannot start: say why and what to try, instead of a bar that never fills (src/boot.ts
+        b.querySelector('.ls-tip span').textContent = tips[Math.floor(Math.random() * tips.length)]
+        var pct = b.querySelector('.pct'), w = 4
+        window.__bootTimer = setInterval(function () { w += (70 - w) * 0.06; b.style.setProperty('--p', w.toFixed(1) + '%'); pct.textContent = Math.floor(w) + '%' }, 120)
+        // the game cannot start: say why and what to try, instead of a bridge that never ends (src/boot.ts
         // calls it when 3D graphics fail; below, a browser too old to read the game's code). Plain old
         // JavaScript on purpose: it has to run in any browser.
         window.__bootFail = function (why) {
           if (b.getAttribute('data-failed')) return
           b.setAttribute('data-failed', '1')
           clearInterval(window.__bootTimer)
-          var gone = [b.querySelector('.bar'), b.querySelector('.tip')]
+          var gone = [b.querySelector('.pct'), b.querySelector('.ls-tip')]
           for (var i = 0; i < gone.length; i++) if (gone[i]) gone[i].parentNode.removeChild(gone[i])
-          b.querySelector('.step').textContent = why === 'webgl' ? 'This browser could not start 3D graphics (WebGL).' : 'This browser is too old to run Build A Fort.'
+          b.querySelector('.step').textContent = why === 'webgl' ? 'This browser could not start 3D graphics (WebGL).' : 'This browser is too old to run Bed Battles.'
           var help = why === 'webgl'
             ? ['Turn on hardware acceleration in the browser settings', 'Update the browser (Chrome, Edge, Safari or Firefox)', 'Close other tabs and apps, then reload', 'Or try another browser or device']
             : ['Update the browser to its newest version', 'Or open the game in Chrome, Edge, Safari or Firefox', 'On a phone or tablet: update the system (iOS 15 or newer, a recent Android)']
@@ -170,7 +244,7 @@
       })()
     </script>
     <script type="module" src="./src/main.ts"></script>
-    <!-- the pause menu (Esc): no title page, the game loads straight into a room's lobby (ui/index.ts) -->
+    <!-- the pause menu (Esc): no title page, the game loads straight into a BedWars match (ui/index.ts) -->
     <div class="menu hidden">
       <div class="menu-title">PAUSED</div>
       <div id="menu-room" class="menu-room"></div>
@@ -182,9 +256,8 @@
         <span id="player-gems" class="player-gems hidden"></span>
       </div>
       <button id="play" class="button">Resume</button>
-      <div class="menu-row play-row">
-        <button id="play-public" class="button hidden" title="Back to a public room with other builders: up to 8 a room, all on one big ground">Public Room</button>
-        <button id="play-friends" class="button" title="Your own private room with your friends (up to 8): invite them from your Boxity friends, or send its code">With Friends</button>
+      <div class="menu-row">
+        <button id="play-bedwars" class="button" title="Leave this match and go back to the lobby">Lobby</button>
       </div>
       <div class="menu-row options-row">
         <button id="setting" class="button">Options...</button>

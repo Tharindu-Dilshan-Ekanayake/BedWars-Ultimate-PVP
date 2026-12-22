@@ -3,7 +3,7 @@
  * tiers or storage blocks are one line of data each (content/data/*), never copied by hand.
  */
 import { B, RENDER_SHAPE, RENDER_CROP, RENDER_CROSS } from './ids.ts'
-import type { ArmorTierData, BlockData, Category, CropData, FlowerData, ItemData, LootTable, OreData, RecipeData, ToolTierData, ToolTypeData, WoodData } from './types.ts'
+import type { ArmorTierData, BlockData, CropData, FlowerData, ItemData, LootTable, OreData, ToolTierData, ToolTypeData, WoodData } from './types.ts'
 
 export const cube = (t: string) => [t, t, t, t, t, t]
 export const column = (side: string, top: string, bottom = top) => [side, side, top, bottom, side, side]
@@ -67,14 +67,6 @@ export const woodFuel = (w: WoodData): Record<string, number> => ({
   [`${w.id}_planks`]: 15,
   [`${w.id}_sapling`]: 5
 })
-export const woodRecipes = (w: WoodData): RecipeData[] => [
-  { id: `${w.id}_planks`, type: 'shapeless', ingredients: [`#${w.id}_logs`], result: { item: `${w.id}_planks`, count: 4 } },
-  { id: `${w.id}_wood`, type: 'shaped', pattern: ['LL', 'LL'], key: { L: `${w.id}_log` }, result: { item: `${w.id}_wood`, count: 3 } },
-  { id: `stripped_${w.id}_wood`, type: 'shaped', pattern: ['LL', 'LL'], key: { L: `stripped_${w.id}_log` }, result: { item: `stripped_${w.id}_wood`, count: 3 } }
-]
-export const woodSmelting = (w: WoodData): RecipeData[] => [
-  { id: `charcoal_from_${w.id}_log`, type: 'smelting', input: `#${w.id}_logs`, result: { item: 'charcoal' }, category: 'misc' }
-]
 /** leaves: a sapling now and then (Java: 5 %), plus the wood type's extras */
 export const SAPLING_CHANCE = 0.05
 export const woodLoot = (w: WoodData): LootTable => ({
@@ -199,18 +191,6 @@ export const toolItems = (tiers: ToolTierData[], types: ToolTypeData[]): ItemDat
     }))
   )
 
-/** every tier x type: its crafting recipe (the type's pattern with the tier's material) */
-export const toolRecipes = (tiers: ToolTierData[], types: ToolTypeData[]): RecipeData[] =>
-  tiers.flatMap(tier =>
-    types.map(type => ({
-      id: toolId(tier, type),
-      type: 'shaped' as const,
-      pattern: type.pattern,
-      key: { M: tier.material, S: 'stick' },
-      result: { item: toolId(tier, type) }
-    }))
-  )
-
 // ------------------------------------------------------------ armour
 
 const PIECES = [
@@ -231,15 +211,6 @@ export const armorItems = (tiers: ArmorTierData[]): ItemData[] =>
       armor: { slot: p.slot, points: t.points[i], toughness: t.toughness }
     }))
   )
-export const armorRecipes = (tiers: ArmorTierData[]): RecipeData[] =>
-  tiers.flatMap(t => PIECES.map(p => ({ id: `${t.prefix}_${p.part}`, type: 'shaped' as const, pattern: p.pattern, key: { M: t.material }, result: { item: `${t.prefix}_${p.part}` } })))
-
-// ------------------------------------------------------------ storage blocks (9 <-> 1)
-
-export const storageRecipes = (item: string, block: string, category: Category = 'building'): RecipeData[] => [
-  { id: block, type: 'shaped', pattern: ['MMM', 'MMM', 'MMM'], key: { M: item }, result: { item: block }, category },
-  { id: `${item}_from_${block}`, type: 'shapeless', ingredients: [block], result: { item, count: 9 } }
-]
 
 // ------------------------------------------------------------ facing families
 

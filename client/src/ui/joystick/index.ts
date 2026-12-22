@@ -31,11 +31,11 @@ export const touchActions = (): 'buttons' | 'tap' => {
 
 /**
  * Touch controls (phones and tablets): a thumbstick on the left (it walks at the keyboard's speed;
- * push forward twice quickly to sprint); Attack, Use, jump and sneak on the right; map / inventory / menu at the top. Drag the world to look.
- *  - Attack (held): mine the block under the crosshair; a monster in reach is struck, again each time
- *    the swing is charged, and aim assist turns towards one near the crosshair.
+ * push forward twice quickly to sprint); Attack, Use, jump and sneak on the right; chat / inventory / menu at the top. Drag the world to look.
+ *  - Attack (held): mine the block under the crosshair; a player in reach is struck, again each time
+ *    the swing is charged, and aim assist picks one near the crosshair.
  *  - Use: place a block (held: keep placing while you move: walls, bridges), eat, draw the bow
- *    (release to shoot), raise the shield.
+ *    (release to shoot).
  *  - Or (settings: Tap & hold) the world itself: tap to use / place, hold to mine or attack.
  * Several fingers at once work.
  */
@@ -138,7 +138,7 @@ export default class Joystick {
     const c = this.control.stick
     c.x = x
     c.y = y
-    // keys follow the stick for whatever reads them (sprinting, riding a cart)
+    // keys follow the stick for whatever reads them (sprinting)
     k.forward = y > 0.35
     k.back = y < -0.35
     k.right = x > 0.35
@@ -198,13 +198,6 @@ export default class Joystick {
 
     // ---- buttons
     this.holdButton('tc-jump', 'jump')
-    // creative: Fly takes off, Land drops (as a double-tapped jump does: players never found that)
-    this.tapButton('tc-fly', () => {
-      const c = this.control
-      if (!c.inventory.infinite || c.survival.dead || c.riding || c.sitting) return
-      c.setFlying(!c.flying)
-      this.syncButtons()
-    })
     // Attack: held like the left mouse button; strikes again each time the swing is charged
     const attack = this.el('tc-attack')
     attack.addEventListener('pointerdown', e => {
@@ -363,16 +356,11 @@ export default class Joystick {
     this.syncButtons()
   }
 
-  /** sneak shows its toggle; Fly says Land while flying */
+  /** sneak shows its toggle (not while flying: a spectator's Sneak flies down) */
   syncButtons() {
     if (!this.inited) return
     const flying = this.control.player.mode === Mode.flying
     this.el('tc-sneak').classList.toggle('on', this.sneakOn && !flying)
-    const fly = this.el('tc-fly')
-    fly.classList.toggle('on', flying)
-    fly.setAttribute('aria-label', flying ? 'Land' : 'Fly')
-    const label = fly.querySelector('.tc-fly-label')
-    if (label) label.textContent = flying ? 'Land' : 'Fly'
   }
 
   /** let go of the stick, every finger and every held button */
@@ -388,7 +376,7 @@ export default class Joystick {
     this.useRelease()
     this.control.release('jump')
     if (!this.sneakOn) this.control.release('sneak')
-    this.root.querySelectorAll('.tc-btn.on').forEach(b => b.id !== 'tc-sneak' && b.id !== 'tc-fly' && b.classList.remove('on'))
+    this.root.querySelectorAll('.tc-btn.on').forEach(b => b.id !== 'tc-sneak' && b.classList.remove('on'))
   }
 
   setVisible(v: boolean) {

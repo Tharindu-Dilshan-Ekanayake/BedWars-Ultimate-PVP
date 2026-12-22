@@ -20,17 +20,10 @@
  * wait). Server and single player run the same code (GameSession).
  */
 import { B, LIQUID, REPLACEABLE, SOLID } from './blocks.ts'
-import { HEIGHT } from './constants.ts'
 
 /** falling water / lava */
 export const WATER_FALL = B.water_flow + 7
 export const LAVA_FALL = B.lava_flow + 7
-/** seconds between steps (Java water: 5 ticks) */
-const STEP_TIME = 0.25
-/** lava moves every this many steps (Java: 30 ticks a spread) */
-const LAVA_EVERY = 4
-/** cells looked at per step at most (the rest wait for the next one) */
-const MAX_STEP = 600
 
 type Liquid = { src: number; flow: number; fall: number; drop: number; sources: boolean }
 const WATER: Liquid = { src: B.water, flow: B.water_flow, fall: WATER_FALL, drop: 1, sources: true }
@@ -59,11 +52,8 @@ export const liquidTop = (id: number, sameAbove: boolean) => {
   if (id === L.src || id === L.fall) return 14
   return Math.max(2, Math.round((14 * (levelOf(L, id) + 1)) / 9))
 }
-/** (the water name of liquidTop) */
-export const waterTop = liquidTop
 
 type Get = { getBlock(x: number, y: number, z: number): number }
-type Grid = Get & { isLoaded(x: number, z: number): boolean }
 
 /** a plant or the like that liquid washes away / burns (not a solid, not a liquid) */
 const washable = (id: number) => REPLACEABLE[id] === 1 && !SOLID[id] && !LIQUID[id]
@@ -159,74 +149,4 @@ export const waterPush = (get: (x: number, y: number, z: number) => number, x: n
   }
   const len = Math.hypot(px, pz)
   return len > 0 ? [px / len, pz / len] : [0, 0]
-}
-
-/** the queue of cells to look at, and the step timer */
-export class WaterFlow {
-  private queue = new Set<string>()
-  private timer = 0
-  private steps = 0
-
-  constructor(
-    private readonly world: Grid,
-    private readonly set: (x: number, y: number, z: number, id: number) => void
-  ) {}
-
-  /** a block changed: look at it and around it when water or lava is anywhere near */
-  changed(x: number, y: number, z: number, old: number, id: number) {
-    const w = this.world
-    let near = LIQUID[old] > 0 || LIQUID[id] > 0
-    for (let d = 0; d < 6 && !near; d++)
-      near = LIQUID[w.getBlock(x + (d === 0 ? 1 : d === 1 ? -1 : 0), y + (d === 2 ? 1 : d === 3 ? -1 : 0), z + (d === 4 ? 1 : d === 5 ? -1 : 0))] > 0
-    if (!near) return
-    this.add(x, y, z)
-    this.add(x + 1, y, z)
-    this.add(x - 1, y, z)
-    this.add(x, y + 1, z)
-    this.add(x, y - 1, z)
-    this.add(x, y, z + 1)
-    this.add(x, y, z - 1)
-  }
-
-  private add(x: number, y: number, z: number) {
-    if (y < 1 || y >= HEIGHT) return
-    this.queue.add(`${x},${y},${z}`)
-  }
-
-  /** cells waiting (tests) */
-  get pending() {
-    return this.queue.size
-  }
-
-  tick(dt: number) {
-    if (!this.queue.size) {
-      this.timer = 0
-      return
-    }
-    this.timer += dt
-    if (this.timer < STEP_TIME) return
-    this.timer = 0
-    const lavaStep = this.steps++ % LAVA_EVERY === 0
-    // this step's cells (changes now queue for the next step: one block per step)
-    const cells: string[] = []
-    for (const k of this.queue) {
-      cells.push(k)
-      if (cells.length >= MAX_STEP) break
-    }
-    for (const k of cells) this.queue.delete(k)
-    const changes: [number, number, number, number][] = []
-    const later: string[] = []
-    for (const k of cells) {
-      const [x, y, z] = k.split(',').map(Number)
-      if (!this.world.isLoaded(x, z)) continue
-      const cur = this.world.getBlock(x, y, z)
-      const want = liquidWants(this.world, x, y, z, lavaStep)
-      if (want !== cur) changes.push([x, y, z, want])
-      // lava wanted to move: look again on its step
-      else if (!lavaStep && liquidWants(this.world, x, y, z, true) !== cur) later.push(k)
-    }
-    for (const k of later) this.queue.add(k)
-    // all of a step's cells are judged on the same world, then changed
-    for (const [x, y, z, id] of changes) this.set(x, y, z, id)
-  }
 }

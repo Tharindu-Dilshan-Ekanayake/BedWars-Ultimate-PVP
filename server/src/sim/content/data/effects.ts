@@ -38,14 +38,6 @@ export const EFFECTS: EffectData[] = [
   { id: 'burning', name: 'Burning', color: '#ff7a1a', bad: true, hidden: true }
 ]
 
-/** reagents that change a potion's form */
-export const LONG_REAGENT = 'glimmer_dust'
-export const STRONG_REAGENT = 'sulfur'
-export const SOUR_REAGENT = 'soured_eye'
-export const SPLASH_REAGENT = 'gunpowder'
-/** water bottle + this = the murky draught every brewed potion starts from */
-export const BASE_REAGENT = 'firethorn'
-
 export const POTION_TYPES: PotionType[] = [
   // brewed from the murky draught
   { id: 'swiftness', effect: 'speed', seconds: 180, long: 480, strong: 90, reagent: 'sugar' },

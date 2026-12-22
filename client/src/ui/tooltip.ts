@@ -5,7 +5,7 @@
  * screen a long press on a slot shows it for a moment. Built with textContent only (names are typed
  * by players).
  */
-export type TipLine = { text: string; kind?: 'name' | 'custom' | 'ench' | 'curse' | 'info' }
+export type TipLine = { text: string; kind?: 'name' | 'ench' | 'curse' | 'info' }
 export const tips = new WeakMap<HTMLElement, TipLine[]>()
 
 let box: HTMLDivElement | null = null
@@ -88,6 +88,3 @@ export const installTooltips = () => {
   document.addEventListener('touchend', () => clearTimeout(pressTimer), { passive: true })
   document.addEventListener('touchmove', () => clearTimeout(pressTimer), { passive: true })
 }
-
-/** hide the box (a screen closed) */
-export const hideTooltip = hide

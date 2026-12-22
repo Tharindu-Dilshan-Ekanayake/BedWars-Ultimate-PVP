@@ -2,18 +2,18 @@ import * as THREE from 'three'
 import { RemoteAvatar, type AvatarPose } from '../bloxity/avatar'
 import { boxity } from '../bloxity'
 import { quality } from '../bloxity/quality'
-import { ACT_HURT, ACT_SIT, ACT_SNEAK, EYE_HEIGHT as SHARED_EYE, PLAYER_HEIGHT, SNEAK_EYE_HEIGHT } from '../../../server/src/sim/constants.ts'
+import { ACT_HURT, ACT_SNEAK, EYE_HEIGHT as SHARED_EYE, PLAYER_HEIGHT, SNEAK_EYE_HEIGHT } from '../../../server/src/sim/constants.ts'
 import { STEP_EVERY, STEP_FIRST } from '../audio/underfoot'
 import NameTags from './nameTags'
 import { addHeldLight, heldGlow } from '../voxel/heldLight'
 import { Track, type Pose } from './interp'
-import { frameNow, isMobile, uploadFirst } from '../utils'
-import { ROOM_SEATS } from '../../../server/src/sim/ground.ts'
+import { frameNow, uploadFirst } from '../utils'
 
 // Rendering for other players.
-//  - Everybody: 2 instanced meshes (body + head) = 2 draw calls, always.
-//  - The nearest N players (N from the quality preset) get a fully dressed
-//    Boxity avatar instead; the box instance is hidden for them.
+//  - Everybody in the room wears their real Boxity avatar, near or far, on every preset (the user,
+//    2026-12-20: "duraka hitiyath players lage avatar e widihatama"); each is 1-3 draw calls (its parts
+//    merged per texture), out of view it is not drawn, far away it is posed every 4th frame.
+//  - 2 instanced meshes (body + head) = 2 draw calls: a box only for an avatar that never came.
 // Each player also owns a lightweight Group (no draw call) at their feet that
 // carries the rig and chat bubbles.
 const MAX_PLAYERS = 25
@@ -26,8 +26,10 @@ const STEP_NEAR = 17
 const SOLID_NEAR = 8
 /** a sneaking player's eye is this much lower: their feet stay on the ground */
 const SNEAK_DROP = SHARED_EYE - SNEAK_EYE_HEIGHT
-// re-evaluate who gets a dressed avatar this often
-const LOD_INTERVAL = 1000
+/** a new avatar's look before the player's is put on (equal to no real look, '' included) */
+const NO_LOOK = '\u0000'
+/** a new avatar's rig is built this often at most (ms), the nearest player first: a full room is dressed in a few seconds */
+const BUILD_GAP = 250
 /** name tags: within this distance (blocks; they fade out before it, nameTags.ts) */
 const NAME_FAR = 48
 /**
@@ -35,15 +37,6 @@ const NAME_FAR = 48
  * (phones), where all of a room's players are dressed: from nearer
  */
 const ANIMATE_FAR = { LOW: 16, MEDIUM: 40, HIGH: 40 } as const
-/**
- * Real avatars for everyone inside the view distance, as many as the frame can carry: the count goes
- * up one a second while the drawn frame is well under the draw-call and triangle budgets (and the
- * frame rate holds), down one when it is near them. Never more than HARD_MAX, never fewer than the
- * preset's own number while there is room.
- */
-const HARD_MAX = { LOW: 10, MEDIUM: 16, HIGH: 24 } as const
-const CALL_BUDGET = isMobile ? 80 : 150
-const TRI_BUDGET = { LOW: 100_000, MEDIUM: 300_000, HIGH: 300_000 } as const
 /**
  * a player whose real avatar is still on its way (rigs are built one a second, their parts come from
  * Boxity) is not drawn as a box for this long (ms): only their name shows. The box is the last resort,
@@ -97,6 +90,8 @@ export type PlayerSnapshot = {
   act?: number
   swing?: number
   dead?: boolean
+  /** BedWars: their team (0 none) */
+  team?: number
 }
 
 type Tracked = {
@@ -133,6 +128,8 @@ type Tracked = {
   stepDist: number
   /** how bright what they hold glows (a torch, a lantern...: heldLight.ts; 0 none) */
   glow: number
+  /** BedWars: their team (the name tag's colour) */
+  team: number
 }
 
 const parseJson = (s: string | undefined): Record<string, never> => {
@@ -191,20 +188,8 @@ export default class RemotePlayers {
   delta = 0
   selfId = ''
   now = 0
-  lastLod = 0
-  // sorted scratch list for LOD selection (reused)
-  private byDistance: Tracked[] = []
-  /** dressed avatars allowed now (the governor moves it; -1: not started) */
-  private dressCap = -1
-  /** the busiest frame drawn since the last choice: draw calls, triangles */
-  private peakCalls = 0
-  private peakTris = 0
-
-  /** after each frame is drawn (main): what it cost, for the avatar governor */
-  drawn(calls: number, tris: number) {
-    if (calls > this.peakCalls) this.peakCalls = calls
-    if (tris > this.peakTris) this.peakTris = tris
-  }
+  /** the next player still without an avatar is dressed after this (ms) */
+  private buildAt = 0
 
   /**
    * Smoothly move every remote player toward its latest server position.
@@ -237,10 +222,7 @@ export default class RemotePlayers {
       }
     }
 
-    if (this.now - this.lastLod > LOD_INTERVAL) {
-      this.lastLod = this.now
-      this.chooseDressed()
-    }
+    if (this.now >= this.buildAt) this.dressNext()
 
     this.body.count = this.index
     this.head.count = this.index
@@ -281,7 +263,7 @@ export default class RemotePlayers {
       s = {
         x: p.x, y: p.y, z: p.z, ry: p.ry, track: new Track(this.now, p.x, p.y, p.z, p.ry), seen: 0, since: this.now, root, avatar: null, dist: Infinity,
         equipped: '', proportions: '', emote: '', emoteAt: 0, playerId: p.playerId || id, moving: false,
-        cell: -1, name: '', glow: 0,
+        cell: -1, name: '', glow: 0, team: 0,
         pose: { speed: 0, pitch: 0, act: 0, swing: 0, crouch: 0, held: '', off: '' },
         struckAt: -1e9, hurtBit: false, hurtShown: false, hurtFrom: -1e9, stepDist: STEP_EVERY - STEP_FIRST
       }
@@ -328,8 +310,8 @@ export default class RemotePlayers {
     }
 
     // their footsteps when near, in our rhythm: main plays them on what they stand on (nothing in the
-    // air or the water). None sneaking or sitting; a jump across the map is not a walk
-    if ((p.act ?? 0) & (ACT_SNEAK | ACT_SIT) || walked > 1.5 || s.dist > STEP_NEAR * STEP_NEAR) s.stepDist = STEP_EVERY - STEP_FIRST
+    // air or the water). None sneaking; a jump across the map is not a walk
+    if ((p.act ?? 0) & ACT_SNEAK || walked > 1.5 || s.dist > STEP_NEAR * STEP_NEAR) s.stepDist = STEP_EVERY - STEP_FIRST
     else if ((s.stepDist += walked) >= STEP_EVERY) {
       s.stepDist = 0
       this.onStep?.(s.x, s.y - EYE_HEIGHT, s.z)
@@ -405,12 +387,17 @@ export default class RemotePlayers {
   /** the name over a player's head (the GPU places, sizes and fades it) */
   private nameTag(s: Tracked, p: PlayerSnapshot) {
     const name = p.displayName || p.username || ''
+    const team = p.team ?? 0
+    if (team !== s.team) {
+      s.team = team
+      this.tags.recolor(s.cell, this.teamColors[team] ?? '#fff')
+    }
     if (name !== s.name) {
       s.name = name
       if (!name) {
         this.tags.release(s.cell)
         s.cell = -1
-      } else if (s.cell < 0) s.cell = this.tags.take(name)
+      } else if (s.cell < 0) s.cell = this.tags.take(name, this.teamColors[s.team] ?? '#fff')
       else this.tags.rename(s.cell, name)
     }
     if (s.cell < 0 || s.dist >= NAME_FAR * NAME_FAR) return
@@ -423,52 +410,21 @@ export default class RemotePlayers {
 
   /** dressed players this far away or more (squared blocks) are posed every 4th frame (the preset's ANIMATE_FAR) */
   private animateFar2 = ANIMATE_FAR.HIGH * ANIMATE_FAR.HIGH
-  /** how far the world is drawn (blocks; 0: the preset's distance). Build Ground: the whole layout */
-  viewRange = 0
-
-  /** The nearest players inside the view distance get a real avatar, as many as the budgets allow. */
-  private chooseDressed() {
-    const preset = quality.get()
-    const base = quality.dressedNow(this.now)
-    const hard = HARD_MAX[preset.name]
-    if (this.dressCap < 0) this.dressCap = base
-    let wearing = 0
-    for (const s of this.tracked.values()) if (s.avatar) wearing++
-    const calls = this.peakCalls
-    const tris = this.peakTris
-    this.peakCalls = this.peakTris = 0
-    const triBudget = TRI_BUDGET[preset.name]
-    // (never fewer than a Build Ground room's other players: everyone keeps their real avatar, the user 2026-12-16)
-    const floor = Math.min(base, ROOM_SEATS - 1)
-    if (base === 0) this.dressCap = 0
-    else if (calls > CALL_BUDGET * 0.92 || tris > triBudget * 0.92 || quality.fps < 45) this.dressCap = Math.max(floor, this.dressCap - 1)
-    else if (calls < CALL_BUDGET - 14 && tris < triBudget * 0.8 && quality.fps >= 55 && wearing >= this.dressCap) this.dressCap = Math.min(hard, this.dressCap + 1)
-    else if (this.dressCap < floor) this.dressCap = floor
-    const dressed = this.dressCap
-    // as far as the world is drawn (the chunks in view; Build Ground: the whole layout), not a shorter avatar range
-    const range = Math.max(preset.avatarDistance, this.viewRange || preset.renderDistance * 16)
-    const maxDist = range * range
-    // building a rig is the costly part: at most one new avatar per second
-    let built = 0
-    const list = this.byDistance
-    list.length = 0
-    for (const s of this.tracked.values()) list.push(s)
-    list.sort((a, b) => a.dist - b.dist)
-    for (let i = 0; i < list.length; i++) {
-      const s = list[i]
-      const want = i < dressed && s.dist <= maxDist * 1.2
-      if (want && !s.avatar && built < 1) {
-        built++
-        s.avatar = new RemoteAvatar(s.root)
-        s.equipped = ''
-        s.proportions = ''
-        s.emote = ''
-      } else if (!want && s.avatar && (dressed === 0 || i >= dressed + 1 || s.dist > maxDist * 1.5)) {
-        // hysteresis: only undress when clearly out of range (a preset without avatars undresses everyone)
-        s.avatar.dispose()
-        s.avatar = null
-      }
-    }
+  /**
+   * Everyone gets their real avatar and keeps it, however far (never a box, never undressed for
+   * distance or a busy frame). Building a rig is the costly part: one at a time (BUILD_GAP), the
+   * nearest player still without one first. (Their avatar goes with them when they leave: remove.)
+   */
+  private dressNext() {
+    // (everyone dressed: looked at again a few times a second, not every frame)
+    this.buildAt = this.now + BUILD_GAP
+    let next: Tracked | null = null
+    for (const s of this.tracked.values()) if (!s.avatar && (!next || s.dist < next.dist)) next = s
+    if (!next) return
+    next.avatar = new RemoteAvatar(next.root)
+    // (never a look anyone has: the player's own goes on in the next update, an empty one too: the default avatar)
+    next.equipped = next.proportions = NO_LOOK
+    next.emote = ''
   }
 
   /** Chat: bubble above the sender's head (keyed by Boxity account id). */
@@ -487,6 +443,13 @@ export default class RemotePlayers {
     const s = this.tracked.get(sessionId)
     if (!s) return
     boxity.attachBubble(THREE, s.root, { userId: '', username: name, text, isGif: false, at: Date.now(), isLocalPlayer: false })
+  }
+
+  /** BedWars: the name tag colour of each team (index: team id; none: white) */
+  teamColors: readonly string[] = []
+  /** a player's team as last drawn (0 none or unknown) */
+  teamOf(id: string) {
+    return this.tracked.get(id)?.team ?? 0
   }
 
   /** how far along the ray the last pick hit (blocks) */

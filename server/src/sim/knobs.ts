@@ -1,11 +1,12 @@
 /**
  * Event knobs (Boxity game events): the dials Boxity may turn while one of its events runs. The game
  * server declares them (server/src/events.ts), Boxity plans the events and sets the values, every world
- * follows them: the server's rules (rewards, spawns, crops, falling stars), the browser's look (sky, fog,
- * light, weather, the hour shown) and the player's rules (speed, jumps, gravity, mining, falls).
+ * follows them: the browser's look (sky, fog, light, weather, the hour shown) and the player's rules
+ * (speed, jumps, gravity, mining, falls). The rewards, spawns, crops and falling stars knobs did their part
+ * in the worlds before BedWars; they stay declared (keys are permanent) and change nothing in a match.
  *
- * Shared by the server and the browser (single player runs the same session with the values the game
- * server gives it). Untouched knobs sit at their defaults: the game exactly as it is without an event.
+ * Shared by the server and the browser. Untouched knobs sit at their defaults: the game exactly as it is
+ * without an event.
  *
  * KEYS ARE PERMANENT: Boxity keeps every event built on them. Change a label or a description freely;
  * never rename or drop a key. Every value in a range must work (tested at both ends).
@@ -41,7 +42,7 @@ export const EVENT_HOURS = ['day', 'sunset', 'night'] as const
 export type EventHour = (typeof EVENT_HOURS)[number]
 
 export const KNOBS: KnobDef[] = [
-  // ---- rewards (every one goes through reward() / rewardAmount(); nothing bought is ever multiplied)
+  // ---- rewards (from the worlds before BedWars: kept declared, they change nothing in a match)
   {
     key: 'xpMultiplier', kind: 'multiplier', group: 'reward', role: 'xp', label: 'XP',
     describe: 'Experience from orbs is multiplied', min: 1, max: 3, step: 0.5, default: 1,
@@ -166,7 +167,7 @@ export const cleanKnob = (def: KnobDef, v: unknown): KnobValue => {
   }
 }
 
-/** the values Boxity (or the game server, for single player) sent, made safe: every declared key, each falling back to its default */
+/** the values Boxity (or the game server) sent, made safe: every declared key, each falling back to its default */
 export const cleanKnobs = (raw: unknown): KnobValues => {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const out: KnobValues = {}
@@ -193,22 +194,6 @@ export const knobString = (values: KnobValues, key: string): string => {
 /** is this knob away from its default (an event turned it)? */
 export const knobTurned = (values: KnobValues, key: string) => values[key] !== BY_KEY.get(key)?.default
 
-/**
- * A reward earned in play, with the event's multiplier (`<field>Multiplier`): at least the base, never
- * less. Every reward goes through here (or reward()); a purchase never does.
- */
-export const rewardAmount = (values: KnobValues, field: string, base: number) => {
-  if (!(base > 0)) return base
-  return Math.max(base, Math.round(base * knobNumber(values, `${field}Multiplier`)))
-}
-
-/** adds a reward to target[field] (rewardAmount) and returns what it added */
-export const rewardInto = (values: KnobValues, target: Record<string, unknown>, field: string, base: number) => {
-  const add = rewardAmount(values, field, base)
-  target[field] = (typeof target[field] === 'number' ? (target[field] as number) : 0) + add
-  return add
-}
-
 /** a live event as Boxity names it (for display only: Boxity draws the event's own screens) */
 export type LiveEvent = { id: string; name: string; emoji: string; endsAt: string | number | null }
 
@@ -228,5 +213,5 @@ export const cleanEvents = (raw: unknown): LiveEvent[] => {
   return out
 }
 
-/** what the game server sends a world's players (the "knobs" message) and single player asks for (/api/knobs) */
+/** what the game server sends a match's players (the "knobs" message, and GET /api/knobs) */
 export type KnobsMessage = { knobs: KnobValues; events: LiveEvent[]; pollSeconds?: number }

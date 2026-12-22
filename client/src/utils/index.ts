@@ -108,7 +108,7 @@ if (typeof window !== 'undefined') {
 /**
  * Send only the first `n` items of a per-frame attribute (an instanced mesh's matrices, colours, tiles)
  * to the GPU when it is next drawn. Left alone, three sends the whole array every time: the pools are
- * sized for the busiest scene (420 dropped blocks, 320 crumbs), so a phone mining in One Block sent about
+ * sized for the busiest scene (420 dropped blocks, 320 crumbs), so a phone mining sent about
  * 8 MB a second for the few items and crumbs really showing. For buffers rewritten from slot 0 every frame
  * and drawn with count = n (the range is set again each time: three forgets it once sent). Nothing for
  * n <= 0 (a count of 0 makes WebGL 2 send the rest of the array).
@@ -118,4 +118,21 @@ export const uploadFirst = (a: { updateRange: { offset: number; count: number };
   a.updateRange.offset = 0
   a.updateRange.count = Math.min(n, a.count) * a.itemSize
   a.needsUpdate = true
+}
+
+/**
+ * The game's pixel font, asked of the browser once (main.ts at the boot): what draws text into a canvas (name
+ * tags, boards) draws again when it comes in. Asking document.fonts later, in play, forced the page's style and
+ * layout right there: 33 ms on a slow phone when a match started and its generator labels were made.
+ */
+let pixelFontLoad: Promise<void> | null = null
+let pixelFontIn = false
+export const loadPixelFont = () =>
+  (pixelFontLoad ??= (typeof document !== 'undefined' && document.fonts ? document.fonts.load(`40px 'Pixelify Sans'`).then(() => {}) : Promise.resolve()).then(
+    () => void (pixelFontIn = true),
+    () => void (pixelFontIn = true)
+  ))
+/** `redraw` once the pixel font is in, if it is not yet (nothing when it is) */
+export const whenPixelFont = (redraw: () => void) => {
+  if (!pixelFontIn) void loadPixelFont().then(redraw)
 }

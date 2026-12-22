@@ -48,19 +48,6 @@ export const strengthOf = (charge: number) => TAP + (1 - TAP) * charge * charge
 export const CRIT = 1.5
 export const CRIT_CHARGE = 0.9
 
-/** is a shield held (main hand, or the off hand)? */
-export const shieldIn = (held: Stack, offhand: Stack) => (held && ITEM_REGISTRY.get(held.id)?.use === 'shield') || (offhand && ITEM_REGISTRY.get(offhand.id)?.use === 'shield')
-/**
- * A raised shield stops hits from within 90 degrees of where the player looks. `ry` is the yaw the
- * players send (atan2 of the look direction's x and z, so the look is (sin ry, cos ry)).
- */
-export const shieldStops = (px: number, pz: number, ry: number, fromX: number, fromZ: number) =>
-  Math.sin(ry) * (fromX - px) + Math.cos(ry) * (fromZ - pz) > 0
-/** a shield works once it has been up this long (Java: 5 ticks) */
-export const GUARD_DELAY = 0.25
-/** what a block wears the shield: 1 + the damage (Java) */
-export const shieldWear = (amount: number) => 1 + Math.floor(amount)
-
 /** bow power 0..1 from the seconds drawn (Java's curve: full at 1 s) */
 export const bowPower = (seconds: number) => {
   const t = Math.max(0, Math.min(1, seconds))

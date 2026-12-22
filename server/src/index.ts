@@ -6,11 +6,9 @@ import {
   createEndpoint
 } from 'colyseus'
 import { WorldRoom } from './rooms/WorldRoom.ts'
-import { menuEndpoints } from './api/menu.ts'
+import { LOBBY_ROOM, MODES, PRIVATE_ROOM } from './sim/modes.ts'
 import { statsEndpoints } from './api/stats.ts'
 import { onlineEndpoints } from './api/online.ts'
-import { saveEndpoints } from './api/saves.ts'
-import { referEndpoints } from './api/refer.ts'
 import { knobEndpoints, startEvents } from './events.ts'
 import { installRoomReporter } from './legion-room-reporter.ts'
 import { checkContent, contentSummary } from './sim/checkContent.ts'
@@ -29,7 +27,7 @@ if (contentProblems.length) {
 }
 console.log(`[content] ${contentSummary()}: all references check out`)
 
-// a promise nobody waited on failed (a save, a token check): log it and keep every world running. Node
+// a promise nobody waited on failed (a token check): log it and keep every match running. Node
 // would otherwise turn it into an uncaught exception, and Colyseus shuts the whole server down on those.
 let rejections = 0
 process.on('unhandledRejection', reason => {
@@ -78,16 +76,21 @@ const webhook = createEndpoint(
 
 const server = defineServer({
   rooms: {
-    // 1 world = 1 room: joinOrCreate({ worldId }) joins that world's live room or opens it
-    world: defineRoom(WorldRoom).filterBy(['worldId'])
+    // the game opens in the lobby (the user, 2026-12-17): an island with a portal for each match type
+    // (sim/lobby.ts, rooms/lobby.ts); a full one: joinOrCreate opens another
+    [LOBBY_ROOM]: defineRoom(WorldRoom, { mode: 'lobby' }),
+    // one kind of room per match type (sim/modes.ts: Solo, Doubles, 3v3v3v3, 4v4v4v4; Doubles keeps the
+    // name 'bedwars'), each the BedWars map (rooms/bedwars.ts). joinOrCreate fills one waiting for players
+    // (a match running makes its room private). The room kind's options win over the client's
+    ...Object.fromEntries(MODES.map(m => [m.room, defineRoom(WorldRoom, { mode: m.id })])),
+    // private rooms (sim/modes.ts PRIVATE_ROOM): only ever made with create (the lobby menu's Private Room),
+    // joined by code and PIN; the host picks the team size and starts the match
+    [PRIVATE_ROOM]: defineRoom(WorldRoom, { mode: 'private' })
   },
-  // the multiplayer menu (My Worlds, Browse, rename, pin, Join Friend) reads the shared store over HTTP
   // GET /api/stats answers only when STATS_KEY is set (load tests)
-  // GET /api/online (and POST /api/online/ping) is how many are playing now, for the title screen
-  // /api/me/saves, /api/me/save...: single player worlds kept in the player's account (every device)
-  // GET /api/knobs: what Boxity's events set now (single player follows it too)
-  // /api/me/refer...: Invite a friend (the account's friend code, a friend's code entered, jade waiting)
-  routes: createRouter({ health, webhook, ...menuEndpoints, ...statsEndpoints, ...onlineEndpoints, ...saveEndpoints, ...knobEndpoints, ...referEndpoints })
+  // GET /api/online: how many are playing now on this server (the menu)
+  // GET /api/knobs: what Boxity's events set now
+  routes: createRouter({ health, webhook, ...statsEndpoints, ...onlineEndpoints, ...knobEndpoints })
 })
 
 listen(server, port).then(() => {

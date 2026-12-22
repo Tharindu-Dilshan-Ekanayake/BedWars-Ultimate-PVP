@@ -67,8 +67,9 @@ The global performance contract is written for R3F. Here it means:
 - **No GPU stalls**: no `readPixels`, no `getError`, no resizing the drawing buffer except
   through `quality` (`core/index.ts`).
 - **Distance limits**: anything far away is simplified or not drawn (far meshes `lodChunks`,
-  `plantDistance`, `avatarDistance`, `dressedNow`, cave culling). New visual features get a
-  distance limit too.
+  `plantDistance`, cave culling). New visual features get a distance limit too. Exception, the
+  user's: other players keep their real avatar at any distance (far ones are posed every 4th frame,
+  `ANIMATE_FAR` in `network/remotePlayers.ts`, and not drawn out of view).
 - **Dispose** geometries, materials and textures when a world, realm, screen or entity is
   removed. Leaving a world must free its GPU memory.
 - **No per-frame DOM work**: update HUD text only when the value changes; never read layout
@@ -81,7 +82,7 @@ The global performance contract is written for R3F. Here it means:
 - Every visual feature checks `quality.get()` (or listens with `quality.onChange`) and has a
   value for each preset in `PRESETS` in `bloxity/quality.ts`. New player default is LOW.
 - LOW: pixel ratio 1, no realtime shadows, no post-processing, no extra particles, no short
-  grass, flat flowers, shortest view distance, fewer dressed avatars.
+  grass, flat flowers, shortest view distance, other players posed less often.
 - Do not weaken the auto-drop logic in `reportFps` (resolution, preset, short view).
 
 ## Phones

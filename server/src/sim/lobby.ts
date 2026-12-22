@@ -1,274 +1,372 @@
 /**
- * The lobby (the user, 2026-12-16: "make the lobby beautiful", then "big boards with banners like BUILD
- * YOUR OWN THING; take the needless things out", then "more beautiful: take the pond out of the middle",
- * then "make the lobby smaller": 32 x 24 blocks; then "light the lobby well at night", and no walk out into
- * the empty sky):
- * the square everyone comes into, built by the world's generator (sim/worldgen.ts generateGround) and
- * never changed by players. The middle is open: nothing stands between the spawn and the gate.
+ * The lobby (the user, 2026-12-17): where the game opens. A small round island floats over the void with
+ * portals round its plaza, one for each match type (sim/modes.ts); walking into one takes the player
+ * to a match of that type. A sign before each portal says how many are playing it and waiting for it
+ * (the lobby room writes them: rooms/lobby.ts). Nothing here can be broken or built, and nobody is hurt.
  *
- *              the gate, a big board over it ("BUILD YOUR OWN THING"), the Build Ground beyond
- *   +-----------------+--------------------+-----------------+
- *   | garden:         | flower beds either | garden:         |
- *   |  a board on the |  side of the walk  |  a board on the |
- *   |  kerb, a hedged |   a marble star,   |  kerb, a hedged |
- *   |  flower bed     |   * spawn on it    |  flower bed     |
- *   +-----------------+--------------------+-----------------+
- *   |  garden: corner trees, flower beds, the walk down the middle to a seat   |
- *   +--------------------------------------------------------+
+ *          Solo 8         Solo (north)        Doubles 8
+ *                    \        |        /
+ *      4v4v4v4 (west) --- [plaza] --- Doubles (east)
+ *                             |
+ *                       3v3v3v3 (south)
  *
- * The two sides mirror each other (x -> -1 - x). The boards are blocks here (posts and a panel); the
- * browser paints each board's picture over its panel (client/src/lobby/boards.ts, LOBBY_BOARDS).
- * Everything is listed once at start (a few hundred blocks) by chunk, so generating a chunk only copies
- * its own.
+ * Shared by the server (rooms/WorldRoom.ts, rooms/lobby.ts, sim/worldgen.ts) and the browser (the land,
+ * the portals' veils and labels, walking into a portal).
  */
-import { BLOCK_DATA, FLOWERS } from './content/index.ts'
-import { B } from './content/ids.ts'
+import { B, FACING_DIR } from './blocks.ts'
 import { CHUNK } from './constants.ts'
-import { GROUND_Y, GROUND_Z1, LOBBY_HALF_X, LOBBY_SPAWN, LOBBY_Z0, LOBBY_Z1, PATH_HALF } from './ground.ts'
+import { BLOCK_DATA } from './content/index.ts'
+import { MODES } from './modes.ts'
 
-const Y = GROUND_Y
+const blockId = (name: string) => {
+  const d = BLOCK_DATA.find(b => b?.name === name)
+  if (!d) throw new Error(`[lobby] no block named ${name}`)
+  return d.id
+}
+
+/** y of the island's top blocks (players stand at LOBBY_Y + 1) */
+export const LOBBY_Y = 40
+/** the island's radius (blocks; its edge wanders a block or two either side) */
+const RADIUS = 17
+/** from the middle to each portal (blocks) */
+const PORTAL_DIST = 13
 /**
- * the block of `name` as a player looking along `facing` (0 n, 1 e, 2 s, 3 w) would place it (a thing's
- * front faces back at them); things that look the same every way have one block
+ * the lobby's chunks: every block column with |x|, |z| < LOBBY_HALF (only these are generated or loaded:
+ * the island and the little ones round it; 4 x 4 chunks)
  */
-const block = (name: string, facing = 0) => {
-  let any = -1
-  for (const b of BLOCK_DATA) {
-    if (!b || b.name !== name) continue
-    // a cube that lies the way the player looks (road markings): n-s, e-w (n e s w for 4)
-    if (b.turn) return b.turn.first + (b.turn.count === 2 ? facing & 1 : facing)
-    if (any < 0) any = b.id
-    const s = b.shape
-    if ((s?.facing ?? 0) === facing && !s?.upper && !s?.top && !s?.open && (b.model?.part ?? 0) === 0) return b.id
+export const LOBBY_HALF = 32
+/** a fall below this (feet) brings the player back to the plaza, unhurt */
+export const LOBBY_VOID_Y = LOBBY_Y - 24
+/**
+ * everyone in the lobby sees all of it (blocks), and in chunks (the browser's view: its fog lies past the
+ * little islands, also from the lobby menu's camera out over the void, ui/index.ts)
+ */
+export const LOBBY_VIEW = 80
+export const LOBBY_VIEW_CHUNKS = Math.ceil(LOBBY_VIEW / CHUNK) + 0.5
+
+type Spot = { x: number; y: number; z: number }
+/** where players come in (feet): on the plaza, south of the monument in its middle (the whole bed in view) */
+export const LOBBY_SPAWN: Spot = { x: 0.5, y: LOBBY_Y + 1, z: 7.5 }
+
+/**
+ * a portal: its middle cell, the way out from the plaza (unit, along x or z) and its right hand; its
+ * blocks in its mode's colour (the threshold, the glowing frame, the line of tiles to it)
+ */
+export type Portal = { mode: number; cx: number; cz: number; fx: number; fz: number; rx: number; rz: number; frame: number; glow: number; tile: number; sign: Spot }
+/**
+ * each portal's middle cell and its way out from the plaza (unit, along x or z), in MODES' order: north, east,
+ * south, west; then the eight-team types (2026-12-22) either side of Solo, out past the plaza's north corners
+ */
+const SPOTS: readonly [number, number, number, number][] = [
+  [0, -PORTAL_DIST, 0, -1],
+  [PORTAL_DIST, 0, 1, 0],
+  [0, PORTAL_DIST, 0, 1],
+  [-PORTAL_DIST, 0, -1, 0],
+  [-8, -9, 0, -1],
+  [8, -9, 0, -1]
+]
+/** the dye of each portal's frame (the team colour its mode shows) */
+const DYES = ['red', 'blue', 'lime', 'yellow', 'light_blue', 'orange']
+
+/** the portals, in MODES' order */
+export const PORTALS: readonly Portal[] = MODES.map((_, i) => {
+  const [cx, cz, fx, fz] = SPOTS[i]
+  const rx = -fz
+  const rz = fx
+  return {
+    mode: i,
+    cx,
+    cz,
+    fx,
+    fz,
+    rx,
+    rz,
+    frame: blockId(`${DYES[i]}_concrete`),
+    glow: blockId(`${DYES[i]}_glow_lamp`),
+    tile: blockId(`${DYES[i]}_tiles`),
+    // two blocks before the portal, beside the path (its writing turned to the plaza)
+    sign: { x: cx - fx * 2 + rx * 2, y: LOBBY_Y + 1, z: cz - fz * 2 + rz * 2 }
   }
-  if (any < 0) throw new Error(`lobby: no block ${name}`)
-  return any
-}
-/** a thing whose front faces north / east / south / west */
-const FRONT_E = 3
-const FRONT_S = 0
-const FRONT_W = 1
-const FRONT_N = 2
-
-const SIDEWALK = block('sidewalk')
-const TRAVERTINE = block('travertine')
-const MARBLE_TILES = block('marble_tiles')
-const STAR_RING = block('polished_basalt')
-const STAR_LONG = block('polished_granite')
-const STAR_SHORT = block('smooth_sandstone')
-/** the star's middle (the spawn's 2 x 2): a light in the floor, so the square is lit at night */
-const STAR_LIGHT = block('white_glow_lamp')
-const HEDGE = B.oak_leaves
-const POST = block('steel_beam')
-const PANEL = block('white_concrete')
-const flower = (id: string) => FLOWERS.find(f => f.id === id)!.block
-/** flower colours for the beds, in the order their stripes repeat */
-const BED_COLOURS = ['rose', 'buttercup', 'lavender', 'daisy', 'marigold', 'bluebell'].map(flower)
-
-/** the zones (inclusive), inside the plaza's kerb */
-const WEST = { x0: -LOBBY_HALF_X + 1, x1: -9, z0: LOBBY_Z0 + 1, z1: 7 }
-const GARDEN_Z0 = 8
-/** the flower beds either side of the walk to the gate (west one; the east mirrors it) */
-const AVENUE = { x0: -6, x1: -4, z0: -10, z1: -7 }
-type Area = { x0: number; x1: number; z0: number; z1: number }
-const inside = (a: Area, x: number, z: number) => x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1
-/** the sides mirror each other: x on the west side for x on either */
-const west = (x: number) => (x < 0 ? x : -1 - x)
-/** the walk down the middle (spawn to the gate, spawn to the garden) */
-const walk = (x: number) => x >= -2 && x <= 1
-/**
- * the marble star in the floor round the spawn: its middle on a block corner (on the mirror line, by the
- * spawn: every point two blocks wide), its outer ring
- */
-const STAR_X = 0
-const STAR_Z = Math.floor(LOBBY_SPAWN.z)
-const STAR_R = 6.1
-/** the star's block at column (x, z) (0: outside it): a dark ring, eight points (the long ones north, east, south, west) on white tiles */
-const star = (x: number, z: number) => {
-  const dx = x + 0.5 - STAR_X
-  const dz = z + 0.5 - STAR_Z
-  const d = Math.hypot(dx, dz)
-  if (d > STAR_R) return 0
-  if (d > STAR_R - 1) return STAR_RING
-  if (d <= 1.2) return STAR_LIGHT
-  const step = Math.PI / 4
-  const a = Math.atan2(dz, dx)
-  const k = Math.round(a / step)
-  const long = k % 2 === 0
-  const len = long ? 5 : 4.4
-  // how far the cell is from the point's middle line, against the point's width there (narrowing to its tip)
-  if (d <= len && Math.abs(a - k * step) * d < (long ? 2 : 1.9) * (1 - d / (len + 0.8))) return long ? STAR_LONG : STAR_SHORT
-  return MARBLE_TILES
-}
-
-/** the lobby's top block at column (x, z) (the kerbs and the path's are the caller's) */
-export const lobbyFloor = (x: number, z: number): number => {
-  // the side gardens and the garden along the south kerb: grass (the walk through the south one)
-  if (inside(WEST, west(x), z)) return B.grass_block
-  if (z >= GARDEN_Z0) return walk(x) ? TRAVERTINE : B.grass_block
-  // the beds along the walk to the gate, the star where everyone comes in
-  if (inside(AVENUE, west(x), z)) return B.grass_block
-  const s = star(x, z)
-  if (s) return s
-  if (walk(x)) return TRAVERTINE
-  return SIDEWALK
-}
-
-/** the lamp posts round the lobby ("x,z"): lit at night (the kerb's, four round the star, two at the walk's end) */
-export const LOBBY_LAMPS: [number, number][] = [
-  [-8, -10],
-  [7, -10],
-  [-8, 7],
-  [7, 7],
-  [-10, -6],
-  [9, -6],
-  [-10, 5],
-  [9, 5],
-  [-5, -4],
-  [4, -4],
-  [-5, 5],
-  [4, 5],
-  [-3, 10],
-  [2, 10]
-]
+})
+/** the opening's height (blocks, from LOBBY_Y + 1) and half width */
+export const PORTAL_H = 3
+export const PORTAL_HALF_W = 1
 
 /**
- * The big boards: a panel of blocks w x h, one block thick, its lowest corner block at (x, y, z), along x
- * when its pictures face north / south, along z when they face east / west. faces: [the way a picture
- * faces (0 n, 1 e, 2 s, 3 w), which picture]; the browser draws them (client/src/lobby/boards.ts).
+ * Which portal are feet at (x, y, z) in? (MODES' index; -1: none.) Pure arithmetic: called every frame
+ * while in the lobby.
  */
-export type LobbyBoard = { x: number; y: number; z: number; w: number; h: number; faces: [number, number][] }
-export const LOBBY_BOARDS: LobbyBoard[] = [
-  // over the gate, on the ground's border: the lobby side, and the ground's side
-  { x: -10, y: Y + 9, z: GROUND_Z1, w: 20, h: 5, faces: [[2, 0], [0, 3]] },
-  // on the side kerbs, looking at the square
-  { x: -LOBBY_HALF_X, y: Y + 3, z: -10, w: 16, h: 4, faces: [[1, 1]] },
-  { x: LOBBY_HALF_X - 1, y: Y + 3, z: -10, w: 16, h: 4, faces: [[3, 2]] }
+export const lobbyPortalAt = (x: number, y: number, z: number) => {
+  if (y < LOBBY_Y + 0.9 || y >= LOBBY_Y + 1 + PORTAL_H) return -1
+  const bx = Math.floor(x)
+  const bz = Math.floor(z)
+  for (let i = 0; i < PORTALS.length; i++) {
+    const p = PORTALS[i]
+    const dx = bx - p.cx
+    const dz = bz - p.cz
+    if (dx * p.fx + dz * p.fz === 0 && Math.abs(dx * p.rx + dz * p.rz) <= PORTAL_HALF_W) return i
+  }
+  return -1
+}
+
+// ------------------------------------------------------------ the island, column by column
+
+const AIR = B.air
+const GRASS = B.grass_block
+const DIRT = B.dirt
+const STONE = B.stone
+const COBBLE = B.cobblestone
+const MOSSY = blockId('mossy_cobblestone')
+const MOSS = blockId('moss_block')
+const SIGN = B.sign_0
+const LANTERN = blockId('lantern')
+const MARBLE = blockId('polished_marble')
+const MARBLE_TILES = blockId('marble_tiles')
+const BASALT = blockId('polished_basalt')
+const GOLD = blockId('gold_block')
+const FENCE = blockId('spruce_fence')
+const PLANKS = blockId('spruce_planks')
+const PILLOW = blockId('white_quilted_wool')
+const BLANKET = blockId('red_quilted_wool')
+const BUSH = B.oak_leaves
+const WATER = B.water
+const TUFT = blockId('short_grass')
+const FLOWERS = ['rose', 'marigold', 'buttercup', 'bluebell', 'lavender', 'daisy', 'foxglove'].map(blockId)
+/** under the island, where its rock shows (iron most often, a diamond now and then) */
+const ORES = ['iron_ore', 'iron_ore', 'copper_ore', 'gold_ore', 'diamond_ore', 'jade_ore'].map(blockId)
+/** the two kinds of tree: jacaranda (purple in bloom), maple (red) */
+const TREES = [
+  { log: blockId('jacaranda_log'), leaves: blockId('jacaranda_leaves') },
+  { log: blockId('maple_log'), leaves: blockId('maple_leaves') }
 ]
 
-/** every block the lobby puts above its floor, by chunk ("cx,cz": x, y, z, id each) */
-const PROPS = new Map<string, number[]>()
-const put = (x: number, y: number, z: number, id: number) => {
-  const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`
-  let list = PROPS.get(key)
-  if (!list) PROPS.set(key, (list = []))
-  list.push(x, y, z, id)
+/** the column's cells, from COL_Y0 (deep enough for the island's cone, high enough for its trees and arches) */
+const COL_Y0 = LOBBY_Y - 20
+const COL_H = LOBBY_Y + 16 - COL_Y0
+const col = new Uint16Array(COL_H)
+const put = (y: number, id: number) => (col[y - COL_Y0] = id)
+const top = (y: number) => col[y - COL_Y0]
+
+/** the same 0..1 for the same cell and salt (flowers, ores, ragged edges: the lobby looks the same every time) */
+const hash = (x: number, z: number, salt: number) => {
+  let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(salt, 1442695041)) | 0
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
-const taken = new Set<string>()
-const thing = (x: number, z: number, name: string, facing = 0, y = Y + 1) => {
-  taken.add(`${x},${z}`)
-  put(x, y, z, block(name, facing))
+
+/**
+ * the plaza round the monument (radius, blocks), its pool and the pool's rim (the water never flows:
+ * sim/water.ts moves only what changed), the trees on the southern diagonals (blocks out along x and z; the
+ * northern ones made room for the eight-team portals)
+ */
+const PLAZA = 8.2
+const POOL = 4.4
+const POOL_RIM = 5.5
+const TREE_AT = 10
+/** the island's edge at angle (x, z) from the middle: it wanders, never a plain circle */
+const edgeAt = (x: number, z: number) => {
+  const a = Math.atan2(z, x)
+  return RADIUS + 1.4 * Math.sin(3 * a + 1.1) + 0.8 * Math.sin(7 * a + 2.3)
 }
-/** a round tree (oak or birch): a trunk of 5, a crown above */
-const tree = (x: number, z: number, birch: boolean) => {
-  const log = birch ? B.birch_log : B.oak_log
-  const leaves = birch ? B.birch_leaves : B.oak_leaves
-  for (let h = 1; h <= 5; h++) put(x, Y + h, z, log)
-  for (let dx = -2; dx <= 2; dx++)
-    for (let dz = -2; dz <= 2; dz++) {
-      const ax = Math.abs(dx)
-      const az = Math.abs(dz)
-      if (dx === 0 && dz === 0) continue
-      if (!(ax === 2 && az === 2)) {
-        put(x + dx, Y + 4, z + dz, leaves)
-        put(x + dx, Y + 5, z + dz, leaves)
+/** which way from the middle is (x, z): MODES' (and PORTALS') order, north, east, south, west */
+const wayOf = (x: number, z: number) => (Math.abs(z) >= Math.abs(x) ? (z < 0 ? 0 : 2) : x > 0 ? 1 : 3)
+/** the portal off the four ways (index into PORTALS) whose path (x, z) is on, from the plaza to it; -1: none */
+const sidePath = (x: number, z: number) => {
+  for (let i = 4; i < PORTALS.length; i++) {
+    const p = PORTALS[i]
+    if (Math.abs(x - p.cx) <= 1 && z > p.cz && z < 0) return i
+  }
+  return -1
+}
+
+/** grass with a flower (chance) or a tuft on it, at y */
+const plant = (x: number, z: number, y: number, flowers: number) => {
+  const h = hash(x, z, 5)
+  if (h < flowers) put(y + 1, FLOWERS[Math.floor(hash(x, z, 6) * FLOWERS.length)])
+  else if (h < flowers + 0.12) put(y + 1, TUFT)
+}
+
+/**
+ * The little islands round the lobby (seen from it, out of reach: none lies below its edge), each with a
+ * tree and a lamp in a team's colour, and bare rocks further off. All inside the lobby's chunks (|x|, |z| < 32).
+ */
+type Isle = { x: number; z: number; top: number; r: number; tree: number; team: number }
+const ISLES: readonly Isle[] = [
+  { x: 24, z: -20, top: LOBBY_Y + 5, r: 4.4, tree: 1, team: 1 },
+  { x: -23, z: -22, top: LOBBY_Y - 2, r: 4.2, tree: 0, team: 0 },
+  { x: -21, z: 23, top: LOBBY_Y + 7, r: 4.6, tree: 1, team: 3 },
+  { x: 22, z: 23, top: LOBBY_Y + 1, r: 4, tree: 0, team: 2 }
+]
+const ROCKS: readonly { x: number; z: number; top: number; r: number }[] = [
+  { x: 1, z: -29, top: LOBBY_Y - 6, r: 1.9 },
+  { x: 29, z: 3, top: LOBBY_Y + 9, r: 1.7 },
+  { x: -29, z: -3, top: LOBBY_Y + 3, r: 2 },
+  { x: 4, z: 29, top: LOBBY_Y - 4, r: 1.8 }
+]
+
+/** an island's rock under (x, z) at y: dirt, stone with ores where it shows, mossy at the tip */
+const underside = (x: number, z: number, y: number, depth: number) => {
+  for (let k = 1; k <= depth; k++) {
+    let id: number = k <= 2 ? DIRT : STONE
+    if (k > 2 && k < depth && hash(x * 7 + k, z * 5 - k, 2) < 0.08) id = ORES[Math.floor(hash(x, z + k, 3) * ORES.length)]
+    if (k === depth && depth > 2) id = hash(x, z, 4) < 0.45 ? MOSSY : COBBLE
+    put(y - k, id)
+  }
+}
+
+/** a little island's column (false: not on it) */
+const fillIsle = (x: number, z: number, s: Isle) => {
+  const tx = x - s.x
+  const tz = z - s.z
+  const d = Math.hypot(tx, tz)
+  // its tree's crown may reach past the grass
+  const crown = Math.abs(tx) <= 2 && Math.abs(tz) <= 2
+  if (d > s.r && !crown) return false
+  if (d <= s.r) {
+    put(s.top, GRASS)
+    underside(x, z, s.top, 1 + Math.floor((s.r - d) * 1.5 + hash(x, z, 1) * 1.4))
+    plant(x, z, s.top, 0.22)
+    // a lamp in the team's colour
+    if (tx === 2 && tz === 1) {
+      put(s.top + 1, FENCE)
+      put(s.top + 2, PORTALS[s.team].glow)
+    }
+  }
+  const t = TREES[s.tree]
+  if (tx === 0 && tz === 0) for (let y = s.top + 1; y <= s.top + 4; y++) put(y, t.log)
+  if (crown)
+    for (let y = s.top + 3; y <= s.top + 6; y++) {
+      const dy = y - (s.top + 4.6)
+      if ((tx * tx + tz * tz) / 4.4 + (dy * dy) / 2.6 <= 1 && !(tx === 0 && tz === 0 && y <= s.top + 4) && hash(x + y, z, 7) > 0.12) put(y, t.leaves)
+    }
+  return true
+}
+
+/** fill \`col\` with column (x, z) of the lobby; false: nothing there (all air) */
+const fillColumn = (x: number, z: number) => {
+  col.fill(AIR)
+  for (const s of ISLES) if (Math.abs(x - s.x) <= 6 && Math.abs(z - s.z) <= 6) return fillIsle(x, z, s)
+  for (const s of ROCKS) {
+    const d = Math.hypot(x - s.x, z - s.z)
+    if (d > s.r) continue
+    put(s.top, hash(x, z, 8) < 0.6 ? MOSS : STONE)
+    underside(x, z, s.top, 1 + Math.floor((s.r - d) * 1.8 + hash(x, z, 1)))
+    return true
+  }
+  const r = Math.hypot(x, z)
+  const edge = edgeAt(x, z)
+  const ax = Math.abs(x)
+  const az = Math.abs(z)
+  // a tree on each southern diagonal: jacaranda on one, maple on the other (its crown may reach past the edge)
+  const tx = ax - TREE_AT
+  const tz = az - TREE_AT
+  const inCrown = z > 0 && Math.abs(tx) <= 3 && Math.abs(tz) <= 3
+  if (r > edge && !inCrown) return false
+  const way = wayOf(x, z)
+  if (r <= edge) {
+    // the top: the plaza in marble (its rim in tiles), the paths to the portals with a line in each one's
+    // colour down the middle (the plaza's too, from the monument out), grass round them
+    const plaza = r <= PLAZA
+    const side = sidePath(x, z)
+    const path = (ax <= 1 && az <= PORTAL_DIST) || (az <= 1 && ax <= PORTAL_DIST) || side >= 0
+    const line = side >= 0 ? x === PORTALS[side].cx : (x === 0 || z === 0) && r > POOL_RIM
+    // (the pool is sunk into the floor, level with it so it shows from the plaza: its water, and the plinth in
+    // it, stand where the floor would; a ring of tiles round it)
+    const sunk = r <= POOL
+    put(LOBBY_Y, sunk ? (ax <= 3 && az <= 2 ? BASALT : WATER) : line && (plaza || path) ? PORTALS[side >= 0 ? side : way].tile : plaza ? (r > PLAZA - 1 || r <= POOL_RIM ? MARBLE_TILES : MARBLE) : path ? MARBLE : GRASS)
+    // underneath: deeper towards the middle (a floating island's cone, ragged at its tip)
+    underside(x, z, LOBBY_Y, 2 + Math.floor((edge - r) * 0.85 + hash(x, z, 1) * 1.6))
+    if (sunk) put(LOBBY_Y - 1, MARBLE) // the pool's floor, seen through the water
+    if (!plaza && !path) {
+      // a ring of low hedges round the plaza (gaps to walk through), flowers and tufts on the grass
+      if (r >= PLAZA + 1 && r <= PLAZA + 2 && ax > 2 && az > 2 && hash(x, z, 9) > 0.22) put(LOBBY_Y + 1, BUSH)
+      else if (r > PLAZA + 0.8) plant(x, z, LOBBY_Y, inCrown ? 0.32 : 0.09)
+    }
+    // the monument: a great bed on a dark plinth in a sunken pool, its head to the west (from the spawn, south
+    // of it, its side shows: headboard, pillow, blanket, the blanket's top just over the eyes so it reads as a
+    // bed and the portals show past it), lamps in the four teams' colours at the plinth's corners
+    if (ax <= 3 && az <= 2) {
+      const corner = ax === 3 && az === 2
+      if (corner) {
+        put(LOBBY_Y + 1, GOLD)
+        put(LOBBY_Y + 2, PORTALS[z < 0 ? (x < 0 ? 0 : 1) : x > 0 ? 2 : 3].glow)
       }
-      if (ax + az <= 1) put(x + dx, Y + 6, z + dz, leaves)
+      if (az <= 1) {
+        if (x === -3) for (let y = LOBBY_Y + 1; y <= LOBBY_Y + 3; y++) put(y, PLANKS)
+        else if (x === 3) put(LOBBY_Y + 1, PLANKS)
+        else {
+          put(LOBBY_Y + 1, PLANKS)
+          put(LOBBY_Y + 2, x === -2 ? PILLOW : BLANKET)
+        }
+        if (x === -3 && z === 0) put(LOBBY_Y + 4, GOLD)
+      }
     }
-  put(x, Y + 6, z, leaves)
-  put(x, Y + 7, z, leaves)
-  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) taken.add(`${x + dx},${z + dz}`)
-}
-/** a flower bed: stripes of colour (along x or z), one flower a cell */
-const bed = (a: Area, alongX: boolean, shift = 0) => {
-  for (let x = a.x0; x <= a.x1; x++)
-    for (let z = a.z0; z <= a.z1; z++) {
-      taken.add(`${x},${z}`)
-      put(x, Y + 1, z, BED_COLOURS[(((alongX ? x : z) + shift) % BED_COLOURS.length + BED_COLOURS.length) % BED_COLOURS.length])
-    }
-}
-/** both sides: `fn` gets x on the west side and its mirror on the east */
-const mirrored = (fn: (x: number, east: boolean) => void) => {
-  fn(0, false)
-  fn(0, true)
-}
-const mx = (x: number, east: boolean) => (east ? -1 - x : x)
-
-// ---- the middle: open from the spawn to the gate; low flower beds along the walk (nothing tall: the
-// gate and its board stay in view), a few benches either side of the star looking at it
-mirrored((_, east) => {
-  bed({ x0: Math.min(mx(AVENUE.x0, east), mx(AVENUE.x1, east)), x1: Math.max(mx(AVENUE.x0, east), mx(AVENUE.x1, east)), z0: AVENUE.z0, z1: AVENUE.z1 }, false, east ? 3 : 0)
-})
-for (const z of [1, 2]) {
-  thing(-8, z, 'bench', FRONT_E)
-  thing(7, z, 'bench', FRONT_W)
-}
-
-// ---- the boards: steel posts at both ends and a beam over the top, a white panel (the picture's)
-for (const b of LOBBY_BOARDS) {
-  const alongX = b.faces[0][0] % 2 === 0
-  const at = (i: number) => (alongX ? [b.x + i, b.z] : [b.x, b.z + i])
-  for (let i = 0; i < b.w; i++)
-    for (let h = 0; h < b.h; h++) {
-      const [x, z] = at(i)
-      put(x, b.y + h, z, PANEL)
-    }
-  for (let i = -1; i <= b.w; i++) {
-    const [x, z] = at(i)
-    put(x, b.y + b.h, z, POST)
-    if (i === -1 || i === b.w) {
-      taken.add(`${x},${z}`)
-      for (let y = Y + 1; y < b.y + b.h; y++) put(x, y, z, POST)
+    // lamp posts round the plaza, two by each diagonal
+    if ((ax === 4 && az === 6) || (ax === 6 && az === 4)) {
+      put(LOBBY_Y + 1, BASALT)
+      put(LOBBY_Y + 2, FENCE)
+      put(LOBBY_Y + 3, FENCE)
+      put(LOBBY_Y + 4, LANTERN)
     }
   }
-}
-
-// ---- the side gardens: a flower bed under the board, a hedged bed in the lawn, a tree at the north end
-mirrored((_, east) => {
-  bed({ x0: Math.min(mx(-15, east), mx(-14, east)), x1: Math.max(mx(-15, east), mx(-14, east)), z0: -9, z1: 4 }, false)
-  const box = { x0: Math.min(mx(-12, east), mx(-9, east)), x1: Math.max(mx(-12, east), mx(-9, east)), z0: -3, z1: 2 }
-  const inner = { x0: box.x0 + 1, x1: box.x1 - 1, z0: box.z0 + 1, z1: box.z1 - 1 }
-  for (let x = box.x0; x <= box.x1; x++)
-    for (let z = box.z0; z <= box.z1; z++) {
-      taken.add(`${x},${z}`)
-      if (!inside(inner, x, z)) put(x, Y + 1, z, HEDGE)
-      else put(x, Y + 1, z, (x + z) & 1 ? flower('rose') : flower('daisy'))
-    }
-  tree(mx(-11, east), -9, east)
-})
-
-// ---- the garden along the south kerb: a tree in each corner, flower beds, benches looking at it; the
-// walk ends at a seat looking back up the square to the gate (the hedge closed behind it: nothing but sky there)
-tree(-13, 9, false)
-tree(12, 9, true)
-for (const x of [-6, -5, 4, 5]) thing(x, 7, 'bench', FRONT_S)
-for (const x of [-1, 0]) thing(x, LOBBY_Z1 - 2, 'bench', FRONT_N)
-mirrored((_, east) => {
-  bed({ x0: Math.min(mx(-9, east), mx(-4, east)), x1: Math.max(mx(-9, east), mx(-4, east)), z0: 8, z1: 10 }, true, east ? 3 : 0)
-})
-
-// ---- lamps (posts 2 high, the lamp on top)
-for (const [x, z] of LOBBY_LAMPS) {
-  taken.add(`${x},${z}`)
-  put(x, Y + 1, z, B.lamp_post)
-  put(x, Y + 2, z, B.lamp_post)
-  put(x, Y + 3, z, B.street_lamp)
-}
-
-// ---- hedges on the plaza's kerb (open only at the path to the gate)
-for (let x = -LOBBY_HALF_X; x < LOBBY_HALF_X; x++)
-  for (let z = LOBBY_Z0; z < LOBBY_Z1; z++) {
-    const kerb = x === -LOBBY_HALF_X || x === LOBBY_HALF_X - 1 || z === LOBBY_Z1 - 1 || (z === LOBBY_Z0 && (x < -PATH_HALF || x >= PATH_HALF))
-    if (kerb) {
-      if (taken.has(`${x},${z}`)) continue
-      taken.add(`${x},${z}`)
-      put(x, Y + 1, z, HEDGE)
+  if (inCrown) {
+    const t = TREES[(x > 0) === (z > 0) ? 0 : 1]
+    if (tx === 0 && tz === 0) for (let y = LOBBY_Y + 1; y <= LOBBY_Y + 5; y++) put(y, t.log)
+    for (let y = LOBBY_Y + 3; y <= LOBBY_Y + 8; y++) {
+      const dy = y - (LOBBY_Y + 5.6)
+      const inside = (tx * tx + tz * tz) / 8.4 + (dy * dy) / 5.2 <= 1
+      if (inside && !(tx === 0 && tz === 0 && y <= LOBBY_Y + 5) && top(y) === AIR && hash(x + y * 3, z, 7) > 0.1) put(y, t.leaves)
     }
   }
+  // the portals: an arch of marble round a frame in the mode's colour with glowing tops (the browser
+  // draws the veil in the opening), a gold keystone and lanterns on top
+  for (const p of PORTALS) {
+    const dx = x - p.cx
+    const dz = z - p.cz
+    if (dx * p.fx + dz * p.fz !== 0) continue
+    const u = Math.abs(dx * p.rx + dz * p.rz)
+    if (u > PORTAL_HALF_W + 2) continue
+    const lintel = LOBBY_Y + 1 + PORTAL_H
+    if (u <= PORTAL_HALF_W) {
+      put(LOBBY_Y, p.frame)
+      put(lintel, p.frame)
+      put(lintel + 1, MARBLE)
+      if (u === 0) put(lintel + 2, GOLD)
+    } else if (u === PORTAL_HALF_W + 1) {
+      for (let y = LOBBY_Y + 1; y < lintel; y++) put(y, p.frame)
+      put(lintel, p.glow)
+      put(lintel + 1, MARBLE)
+    } else {
+      for (let y = LOBBY_Y; y <= lintel + 1; y++) put(y, MARBLE)
+      put(lintel + 2, LANTERN)
+    }
+  }
+  // the signs (their writing faces the plaza: a standing sign shows it against its facing)
+  for (const p of PORTALS)
+    if (x === p.sign.x && z === p.sign.z) put(p.sign.y, SIGN + FACING_DIR.findIndex(([fx, fz]) => fx === p.fx && fz === p.fz))
+  return true
+}
 
-/** put the lobby's blocks of chunk (cx, cz) into `out` (index = y << 8 | z << 4 | x) */
-export const lobbyProps = (cx: number, cz: number, out: Uint16Array, index: (x: number, y: number, z: number) => number) => {
-  const list = PROPS.get(`${cx},${cz}`)
-  if (!list) return
-  for (let k = 0; k < list.length; k += 4) out[index(list[k] - cx * CHUNK, list[k + 1], list[k + 2] - cz * CHUNK)] = list[k + 3]
+/** generate chunk (cx, cz) of the lobby into `out` (index(lx, y, lz) gives the cell) */
+export const generateLobby = (cx: number, cz: number, out: Uint16Array, index: (lx: number, y: number, lz: number) => number) => {
+  out.fill(AIR)
+  if (!lobbyChunkUsed(cx, cz)) return
+  for (let lz = 0; lz < CHUNK; lz++)
+    for (let lx = 0; lx < CHUNK; lx++) {
+      if (!fillColumn(cx * CHUNK + lx, cz * CHUNK + lz)) continue
+      for (let k = 0; k < COL_H; k++) if (col[k] !== AIR) out[index(lx, COL_Y0 + k, lz)] = col[k]
+    }
+}
+
+/** is chunk (cx, cz) part of the lobby? (the rest is void: never generated, loaded or drawn) */
+export const lobbyChunkUsed = (cx: number, cz: number) => {
+  const x0 = cx * CHUNK
+  const z0 = cz * CHUNK
+  return x0 + CHUNK > -LOBBY_HALF && x0 < LOBBY_HALF && z0 + CHUNK > -LOBBY_HALF && z0 < LOBBY_HALF
+}
+
+/** the sign before portal `i`: its key in the room state ("x,y,z") */
+export const portalSignKey = (i: number) => {
+  const s = PORTALS[i].sign
+  return `${s.x},${s.y},${s.z}`
 }

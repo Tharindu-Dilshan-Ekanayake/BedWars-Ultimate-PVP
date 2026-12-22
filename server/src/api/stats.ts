@@ -6,7 +6,7 @@
  *   cpuPercent        this process (100 = one full core)
  *   rssMB, heapUsedMB memory now
  *   eventLoopDelayMs  how late timers ran (p50 / p99 / max): everything the process does, not only ticks
- *   rooms             per world room: players, simulation tick times (avg / p95 / max), mobs, items, chunks
+ *   rooms             per match room: players, simulation tick times (avg / p95 / max), items, chunks
  */
 import { createEndpoint } from 'colyseus'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
@@ -18,7 +18,6 @@ export type RoomStats = {
   worldId: string
   players: number
   tick: { avg: number; p95: number; max: number; samples: number }
-  mobs: number
   items: number
   chunks: number
   edits: number

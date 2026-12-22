@@ -1,11 +1,25 @@
-# Build A Fort
+# Bed Battles
 
-Build A Fort (formerly MineBuild) is an original voxel building game (Boxity game id: `build-a-fort`; repository: `build-voxel`) built with Three.js + TypeScript, with multiplayer via [Colyseus](https://colyseus.io).
+Bed Battles is an original voxel BedWars-style game (Boxity game id: `bed-battles`; repository: `BedWars-Ultimate-PVP`) built with Three.js + TypeScript, with multiplayer via [Colyseus](https://colyseus.io).
 
 ```
 client/   front end (Vite + Three.js + @colyseus/sdk)
 server/   back end  (Colyseus 0.18 game server, port 2567)
 ```
+
+## Match types and Quick Play
+
+- **Four islands:** Solo (4 players), Doubles (8), 3v3v3v3 (12), 4v4v4v4 (16).
+- **Eight islands** round a bigger middle (2026-12-22): Solo 8 (8 players) and Doubles 8 (16), in eight
+  colours (Red, Blue, Green, Yellow, Aqua, Pink, Orange, Purple). Types: `MODES` in
+  `server/src/sim/modes.ts` (`teams: 4 | 8`); the map: `bwTeams(layout)` / `generateBedwars(..., layout)` in
+  `server/src/sim/bedwars.ts`, room state `layout`; the lobby has a portal per type (`sim/lobby.ts`).
+- **Title page:** the BED BATTLES logo (`#bw-logo` in `client/index.html`), a card per type, Play, and
+  **Quick Play** (or Q): into the type where most players are waiting (the lobby room writes
+  `<type>_w` counts every 2 s; `quickMode` in `sim/modes.ts`), or a random type when nobody waits.
+- **Private rooms** may be any of the six types (`PRIVATE_TYPES`); the host can switch between them before
+  the match starts.
+- Empty seats fill with bots after about 30 s (`BW_BOT_WAIT`; `BW_BOTS=0` turns them off).
 
 ## Setup
 
@@ -1938,21 +1952,21 @@ npm run build   # client -> client/dist, server -> server/build
 npm start       # runs server/build/index.js
 ```
 
-The game ships to Boxity Legion (game id `build-a-fort`) from GitHub Actions
+The game ships to Boxity Legion (game id `bed-battles`) from GitHub Actions
 (`.github/workflows/deploy.yml`): `main` deploys the `prod` channel, `dev` the `dev` channel,
 each push to the live platform and (once `LEGION_DEPLOY_TOKEN_STAGE` exists) to stage.
 
 1. **Server image.** `server/Dockerfile` builds the game server (node 24 alpine, runs as
    the non-root `node` user, node is PID 1 so SIGTERM reaches it). The workflow pushes it to
-   `ghcr.io/<owner>/build-a-fort-server:<channel>-<sha>`; make that package public once after
+   `ghcr.io/<owner>/bed-battles-server:<channel>-<sha>`; make that package public once after
    the first push so Legion can pull it.
-2. **Deploy call.** A JSON `POST /v1/apps/build-a-fort/deploy` with the channel, image,
+2. **Deploy call.** A JSON `POST /v1/apps/bed-battles/deploy` with the channel, image,
    version (the commit) and `seatCap` 8 (a room's `ROOM_SEATS`: the matchmaker fills a pod
    to 8 players, then starts the next pod, and scales back to zero when everyone leaves).
 3. **Frontend.** `client/dist` is zipped (without source maps) and uploaded for the same
-   version. It is served at `https://build-a-fort.play.bloxity.io` (prod) and
-   `https://build-a-fort.dev.play.bloxity.io` (dev); the backend's HTTP API is
-   `https://build-a-fort.host.bloxity.io` (dev: `build-a-fort.dev.host.bloxity.io`).
+   version. It is served at `https://bed-battles.play.bloxity.io` (prod) and
+   `https://bed-battles.dev.play.bloxity.io` (dev); the backend's HTTP API is
+   `https://bed-battles.host.bloxity.io` (dev: `bed-battles.dev.host.bloxity.io`).
 
 Legion injects `PORT`, `MONGODB_URI`, `BLOXITY_GAME_ID` and the rest; `/health` answers at
 once. On a deploy the old pod gets SIGTERM: every world tells its players a server update is

@@ -1,5 +1,5 @@
 /**
- * Weather, shared by the server (monsters, sleeping) and the browser (rain, snow, sky, thunder).
+ * Weather, worked out the same way in every browser of a match (rain, snow, sky, thunder).
  *
  * It is worked out from the world's seed and its clock alone: every player of a world sees the same
  * shower and the same lightning at the same moment, a saved world comes back with the weather it had,
@@ -7,10 +7,8 @@
  *
  * The world's time is cut into 5-minute spells: about 6 in 10 are clear, 3 in 10 rain, 1 in 10 a
  * thunderstorm. A new spell fades in over half a minute; the first 10 minutes of a world are clear.
- * Where it falls: snow in snowy lands, on glaciers and high peaks; nothing in deserts, canyons and the
- * other realms (the Cinderlands, the Drift).
+ * Rain falls over the whole BedWars map (snow high up).
  */
-import { biomeAt, BIOME } from './worldgen.ts'
 import { SEA_LEVEL } from './constants.ts'
 
 /** one spell of weather (seconds of world time) */
@@ -70,15 +68,10 @@ export const weatherAt = (seed: number, time: number, out: Weather): Weather => 
   return out
 }
 
-/** what falls at a place: 'snow' on cold ground and high peaks, 'none' in dry lands and other realms */
+/** what falls at a place: rain, or snow high up ('none' is for a forced event weather) */
 export type Precip = 'rain' | 'snow' | 'none'
 
-export const precipAt = (seed: number, x: number, y: number, z: number, gen = 1): Precip => {
-  const b = biomeAt(seed, Math.floor(x), Math.floor(z), gen)
-  if (b === BIOME.desert || b === BIOME.canyon || b >= BIOME.cinder_wastes) return 'none'
-  if (b === BIOME.snowy || b === BIOME.glacier || b === BIOME.peaks || y > SEA_LEVEL + 56) return 'snow'
-  return 'rain'
-}
+export const precipAt = (_seed: number, _x: number, y: number, _z: number, _gen?: number): Precip => (y > SEA_LEVEL + 56 ? 'snow' : 'rain')
 
 /**
  * The lightning strike between two world times (t0, t1], or -1: its time. A storm has a chance of one
@@ -100,5 +93,3 @@ export const strikeBetween = (seed: number, t0: number, t1: number, out: Weather
 /** a strike's own numbers 0..1 (which way, how far, its shape), the same for everyone */
 export const strikeRoll = (seed: number, at: number, k: number) => hash(intSeed(seed), Math.floor(at * 10), 100 + k)
 
-/** dark enough for monsters out of doors, and for sleeping (a thunderstorm) */
-export const isStormy = (seed: number | undefined, time: number, out: Weather) => seed !== undefined && weatherAt(seed, time, out).storm > 0.5
