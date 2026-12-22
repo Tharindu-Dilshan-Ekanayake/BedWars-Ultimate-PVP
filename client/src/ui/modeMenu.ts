@@ -1,4 +1,4 @@
-import { MODES, PIN_LEN, PRIVATE_CSS, PRIVATE_SEATS, PRIVATE_TYPES, ROOM_CODE_LEN, cleanPin, cleanRoomCode, quickMode, waitingKey, type ModeDef } from '../../../server/src/sim/modes.ts'
+import { MENU_ORDER, MODES, PIN_LEN, PRIVATE_CSS, PRIVATE_SEATS, PRIVATE_TYPES, ROOM_CODE_LEN, cleanPin, cleanRoomCode, quickMode, waitingKey, type ModeDef } from '../../../server/src/sim/modes.ts'
 import { LOAD_LOGO, bedArt } from './loadScene'
 
 /** what the lobby menu asks of the game (ui/index.ts) */
@@ -78,10 +78,11 @@ export default class ModeMenu {
     this.privTab.addEventListener('click', () => !this.joining && this.setTab(true))
     tabs.append(this.pubTab, this.privTab)
     const cards = el('div', 'mm-cards')
-    MODES.forEach((m, i) => {
+    MENU_ORDER.forEach((i, pos) => {
+      const m = MODES[i]
       const card = el('button', 'mm-card')
       card.style.setProperty('--mode', m.css)
-      card.title = `${m.name}: ${m.teams} teams of ${m.team} (key ${i + 1})`
+      card.title = `${m.name}: ${m.teams} teams of ${m.team} (key ${pos + 1})`
       if (m.teams === 8) card.classList.add('mm-eight')
       const count = el('span', 'mm-count')
       const n = el('span', '', '0')
@@ -92,8 +93,9 @@ export default class ModeMenu {
       card.addEventListener('click', () => this.pick(i))
       card.addEventListener('dblclick', () => this.play())
       cards.append(card)
-      this.cards.push(card)
-      this.counts.push(n)
+      // (by MODES' index: the counts and the pick use it)
+      this.cards[i] = card
+      this.counts[i] = n
     })
     this.playBtn.className = 'mm-play'
     this.playBtn.addEventListener('click', () => this.play())
@@ -179,11 +181,11 @@ export default class ModeMenu {
       if (!this.open || this.host.busy() || t?.tagName === 'INPUT' || (e.key === 'Enter' && t?.tagName === 'BUTTON')) return
       const n = Number(e.key)
       if (this.privOpen) {
-        if (n >= 1 && n <= PRIVATE_TYPES.length) this.pickType(n - 1)
+        if (n >= 1 && n <= PRIVATE_TYPES.length) this.pickType(MENU_ORDER[n - 1])
         else if (e.key === 'Enter') this.create()
         return
       }
-      if (n >= 1 && n <= MODES.length) this.pick(n - 1)
+      if (n >= 1 && n <= MODES.length) this.pick(MENU_ORDER[n - 1])
       else if (e.key === 'Enter') this.play()
       else if (e.key === 'q' || e.key === 'Q') this.quick()
     })
@@ -207,18 +209,19 @@ export default class ModeMenu {
     const p = this.privEl
     p.style.setProperty('--mode', PRIVATE_CSS)
     const sizes = el('div', 'mm-cards mm-sizes')
-    PRIVATE_TYPES.forEach((m, i) => {
+    MENU_ORDER.forEach((i, pos) => {
+      const m = PRIVATE_TYPES[i]
       const b = el('button', 'mm-card mm-size')
       b.type = 'button'
       b.style.setProperty('--mode', m.css)
-      b.title = `${m.teams} teams of ${m.team} (key ${i + 1})`
+      b.title = `${m.teams} teams of ${m.team} (key ${pos + 1})`
       if (m.teams === 8) b.classList.add('mm-eight')
       const blocks = el('span', 'mm-blocks')
       for (let k = 0; k < m.team; k++) blocks.append(el('i'))
       b.append(blocks, el('span', 'mm-name', m.name))
       b.addEventListener('click', () => this.pickType(i))
       sizes.append(b)
-      this.sizeBtns.push(b)
+      this.sizeBtns[i] = b
     })
     // the bots switch (off unless turned on)
     const sw = el('label', 'mm-switch')

@@ -72,6 +72,12 @@ export const PRIVATE_SEATS = 16
 export const PRIVATE_CSS = '#b78cff'
 /** the types a private room offers: one for each public type, picked by its team size and teams */
 export const PRIVATE_TYPES: readonly ModeDef[] = MODES
+/**
+ * The order the menus show the types in (indexes into MODES, whose own order stays: the lobby's portals and
+ * saved picks use it): by team size, the four-island type before the eight-island one. Solo, Solo 8, Doubles,
+ * Doubles 8, 3v3v3v3, 4v4v4v4 (the user, 2026-12-22)
+ */
+export const MENU_ORDER: readonly number[] = MODES.map((_, i) => i).sort((a, b) => MODES[a].team - MODES[b].team || MODES[a].teams - MODES[b].teams)
 /** the public type of team size `team` with `teams` teams (undefined: none) */
 export const typeOf = (team: unknown, teams: unknown): ModeDef | undefined => MODES.find(m => m.team === Number(team) && m.teams === Number(teams))
 /** the private room's match type of team size `team` and `teams` teams (named after the public type) */

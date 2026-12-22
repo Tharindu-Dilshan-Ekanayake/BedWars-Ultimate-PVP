@@ -50,7 +50,7 @@ import {
   upgradePrice
 } from '../../../server/src/sim/bedwars.ts'
 import { LOBBY_SPAWN, LOBBY_VIEW_CHUNKS, LOBBY_VOID_Y, LOBBY_Y, lobbyPortalAt } from '../../../server/src/sim/lobby.ts'
-import { LOBBY_ROOM, MODES, PRIVATE_ROOM, PRIVATE_TYPES, modeById, type ModeDef } from '../../../server/src/sim/modes.ts'
+import { LOBBY_ROOM, MENU_ORDER, MODES, PRIVATE_ROOM, PRIVATE_TYPES, modeById, type ModeDef } from '../../../server/src/sim/modes.ts'
 import LobbyDecor from './lobby'
 import ModeMenu from './modeMenu'
 import { GEN_LOBBY } from '../../../server/src/sim/gens.ts'
@@ -872,7 +872,7 @@ export default class UI {
       buy: i => this.network.room?.send('bw_buy', { i }),
       start: () => this.network.room?.send('bw_start', {}),
       roomSettings: (team, teams, bots, map) => this.network.room?.send('bw_priv', { team, teams, bots, map }),
-      sizes: PRIVATE_TYPES.map(m => ({ team: m.team, teams: m.teams, name: m.name, css: m.css })),
+      sizes: MENU_ORDER.map(i => PRIVATE_TYPES[i]).map(m => ({ team: m.team, teams: m.teams, name: m.name, css: m.css })),
       upgrade: id => this.network.room?.send('bw_up', { u: id }),
       labels: () => this.world.bwLabels(),
       signs: layout => this.world.showSigns(layout),
