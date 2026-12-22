@@ -8,7 +8,7 @@ import { perlin } from './noise.ts'
 import { B } from './blocks.ts'
 import { hash32 } from './random.ts'
 import { GEN_BEDWARS, GEN_LOBBY } from './gens.ts'
-import { BW_LOOK_SEED, WAIT_SPOT, bwChunkUsed, generateBedwars } from './bedwars.ts'
+import { BW_LOOK_SEED, WAIT_SPOT, bwChunkUsed, bwLayout, generateBedwars } from './bedwars.ts'
 import { LOBBY_SPAWN, generateLobby, lobbyChunkUsed } from './lobby.ts'
 // (the generation versions: gens.ts)
 export { GEN_BEDWARS, GEN_LOBBY } from './gens.ts'
@@ -54,14 +54,15 @@ export const climate = (seed: number, x: number, z: number) => {
 
 // ------------------------------------------------------------ chunks
 
-export type GenOptions = { version?: number }
+/** version: the generation version (sim/gens.ts); map: the BedWars map (sim/bedwars.ts BW_MAPS); layout: its islands (4 or 8) */
+export type GenOptions = { version?: number; map?: number; layout?: number }
 
 const index = (lx: number, y: number, lz: number) => (y << 8) | (lz << 4) | lx
 
 /** Generate chunk (cx, cz) into `out` (CHUNK * CHUNK * HEIGHT, index = y<<8 | z<<4 | x). */
 export const generateChunk = (_seed: number, cx: number, cz: number, out: Uint16Array, opts: GenOptions = {}) => {
-  // BedWars: the islands over the void (the same map in every room)
-  if (opts.version === GEN_BEDWARS) return generateBedwars(cx, cz, out, index)
+  // BedWars: the islands over the void (the room's map: the same islands, made of its own blocks)
+  if (opts.version === GEN_BEDWARS) return generateBedwars(cx, cz, out, index, opts.map ?? 0, bwLayout(opts.layout))
   // the lobby: its island and portals
   if (opts.version === GEN_LOBBY) return generateLobby(cx, cz, out, index)
   out.fill(B.air)

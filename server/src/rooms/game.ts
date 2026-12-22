@@ -34,4 +34,7 @@ export interface RoomGame {
   sameTeam(id: string, other: string): boolean
   /** a thrown item: the game flies it; true: it flew (used up) */
   thrown(id: string, item: string, fx: number, fy: number, fz: number, ux: number, uy: number, uz: number): boolean
+  /** a private room's host pressed Start, or changed the match type (team size, teams), the bots or the map (anyone else: nothing) */
+  hostStart(id: string): void
+  hostSettings(id: string, team: unknown, bots: unknown, map: unknown, teams?: unknown): void
 }

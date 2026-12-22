@@ -3,8 +3,9 @@
  * HIGH 64, MEDIUM 48, LOW 32), each showing 3 x 3 pixels of the block's own texture (leaves and grass
  * tops tinted), always facing the camera. They drift out a little, fall, rest on the ground in a heap
  * and blink out one by one (most within a second, a few nearer two). Digging knocks a crumb or two off
- * the face being dug. Splashes (blast orbs, bridge eggs) are plain coloured squares from the same pool
- * (MEDIUM / HIGH only). One instanced mesh with a fixed pool (no allocation per frame, no new objects
+ * the face being dug. Splashes (fireballs, bridge eggs) are plain coloured squares from the same pool
+ * (MEDIUM / HIGH only), and so are BedWars' funny moments (the user, 2026-12-22): a fireball's embers and
+ * its fire and smoke, a player's poof, a final kill's confetti, a broken bed's feathers. One instanced mesh with a fixed pool (no allocation per frame, no new objects
  * per break): one draw call while anything is in the air, two triangles a piece.
  */
 import * as THREE from 'three'
@@ -20,6 +21,13 @@ const PIECE_UV = (TILE_UV * 3) / 16
 /** leaf / plant / grass-top tints for the pieces */
 const TINT_RGB: Record<number, number> = { [TINT_GRASS]: 0x91bd59, [TINT_PLANT]: 0x91bd59, [TINT_FOLIAGE]: 0x77ab2f, [TINT_BIRCH]: 0x80a755, [TINT_SPRUCE]: 0x619961 }
 const WHITE = new THREE.Color(1, 1, 1)
+/** the funny moments' colours (made once) */
+const rgb = (list: number[]) => list.map(c => new THREE.Color(c))
+const FIRE = rgb([0xfff2a8, 0xffc23c, 0xff8a1e, 0xff4d1e])
+const SMOKE = rgb([0x4a4a4a, 0x6a6a6a, 0x8c8c8c])
+const CONFETTI = rgb([0xff4d6d, 0xffd23c, 0x4cd964, 0x4da6ff, 0xc77dff, 0xff8a1e, 0x5ee8e8])
+const FEATHER = rgb([0xfffdf6, 0xf3efe6, 0xffffff])
+const POOF = rgb([0xffffff, 0xe6e6e6, 0xcfcfcf])
 const GRAVITY = 16
 /** air drag per second (velocity kept after one second) */
 const DRAG = 0.67
@@ -172,6 +180,65 @@ if (vTex.z > 0.5) {
     }
     this.alive = MAX
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
+  }
+
+  /**
+   * n plain pieces from (x, y, z), out every way at about `speed` and up at about `up`, living about
+   * `life` s, about `size` big, falling at `grav` of the usual (below 0: rising), coloured in turn from `cols`
+   */
+  private spray(n: number, x: number, y: number, z: number, cols: readonly THREE.Color[], speed: number, up: number, life: number, size: number, grav: number) {
+    for (let k = 0; k < n; k++) {
+      const i = this.slot()
+      const a = Math.random() * Math.PI * 2
+      const sp = speed * (0.35 + Math.random() * 0.65)
+      this.pos[i * 3] = x + (Math.random() - 0.5) * 0.4
+      this.pos[i * 3 + 1] = y + (Math.random() - 0.5) * 0.4
+      this.pos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.4
+      this.vel[i * 3] = Math.cos(a) * sp
+      this.vel[i * 3 + 1] = up * (0.5 + Math.random() * 0.7)
+      this.vel[i * 3 + 2] = Math.sin(a) * sp
+      this.life[i] = life * (0.7 + Math.random() * 0.6)
+      this.size[i] = size * (0.7 + Math.random() * 0.6)
+      this.mesh.setColorAt(i, cols[k % cols.length])
+      this.grav[i] = grav
+    }
+    this.alive = MAX
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
+  }
+
+  /** a fireball in flight leaves an ember now and then (none on LOW) */
+  ember(x: number, y: number, z: number) {
+    if (this.perBreak() <= 0) return
+    this.spray(1, x, y, z, FIRE, 0.5, 0.6, 0.35, 0.12, -0.08)
+  }
+
+  /** a fireball or TNT went off: fire bursting out, smoke rolling up (none on LOW) */
+  fire(x: number, y: number, z: number) {
+    const share = this.perBreak()
+    if (share <= 0) return
+    this.spray(Math.min(26, share * 2), x, y, z, FIRE, 6, 4, 0.55, 0.2, 0.35)
+    this.spray(Math.min(12, share), x, y + 0.3, z, SMOKE, 1.6, 1.5, 1.1, 0.34, -0.12)
+  }
+
+  /** a player poofed (died): a puff of white (none on LOW) */
+  poof(x: number, y: number, z: number) {
+    const share = this.perBreak()
+    if (share <= 0) return
+    this.spray(Math.min(18, share + 6), x, y, z, POOF, 2.4, 1.2, 0.6, 0.22, -0.15)
+  }
+
+  /** a final kill: confetti thrown up, fluttering down (none on LOW) */
+  confetti(x: number, y: number, z: number) {
+    const share = this.perBreak()
+    if (share <= 0) return
+    this.spray(Math.min(42, share * 3), x, y, z, CONFETTI, 3.2, 8, 1.8, 0.11, 0.18)
+  }
+
+  /** a bed broke: feathers burst out and float down (none on LOW) */
+  feathers(x: number, y: number, z: number) {
+    const share = this.perBreak()
+    if (share <= 0) return
+    this.spray(Math.min(30, share * 2), x, y, z, FEATHER, 2.4, 3.6, 2.2, 0.09, 0.07)
   }
 
   /** digging: a crumb or two off the face of block (x, y, z) with normal (nx, ny, nz) */

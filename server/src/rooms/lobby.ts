@@ -3,12 +3,13 @@
  * walk into a portal (or pick a match type in the lobby menu), which their browser turns into a join of
  * that match type's room. Nothing is broken, built, bought or hurt here. Every few seconds the signs before
  * the portals are written again with how many play each match type on this server and how many wait for
- * one, and the menu's counts with them (the room state's signs and counts: every browser in the lobby gets them).
+ * one, and the menu's counts with them (the room state's signs and counts: every browser in the lobby gets them;
+ * the waiting ones too, for Quick Play).
  */
 import { matchMaker } from 'colyseus'
 import type Inventory from '../sim/inventory.ts'
 import { LOBBY_SPAWN, portalSignKey } from '../sim/lobby.ts'
-import { LOBBY_ROOM, MODES } from '../sim/modes.ts'
+import { LOBBY_ROOM, MODES, waitingKey } from '../sim/modes.ts'
 import { packSign } from '../sim/signs.ts'
 import type { RoomGame, Spot } from './game.ts'
 
@@ -72,10 +73,12 @@ export class LobbyGame implements RoomGame {
         // (the matchmaker's driver did not answer: the counts stay as they were)
         continue
       }
-      const text = packSign([mode.name, `4 teams of ${mode.team}`, `${playing} playing`, `${waiting} waiting`])
+      const text = packSign([mode.name, `${mode.teams} teams of ${mode.team}`, `${playing} playing`, `${waiting} waiting`])
       const key = portalSignKey(i)
       if (this.host.signs.get(key) !== text) this.host.signs.set(key, text)
       this.count(mode.id, playing + waiting)
+      // (Quick Play in the lobby menu puts a player where most wait: ui/modeMenu.ts)
+      this.count(waitingKey(mode.id), waiting)
     }
     try {
       let inLobbies = 0
@@ -117,4 +120,6 @@ export class LobbyGame implements RoomGame {
   thrown() {
     return false
   }
+  hostStart() {}
+  hostSettings() {}
 }

@@ -9,15 +9,15 @@
     />
     <meta
       name="description"
-      content="BedWars: an original voxel PvP game made with Three.js + TypeScript. Four teams of two on floating islands: protect your bed, break the others!"
+      content="Bed Battles: an original voxel PvP game made with Three.js + TypeScript. Four or eight teams on floating islands: protect your bed, break the others!"
     />
-    <title>BedWars</title>
+    <title>Bed Battles</title>
     <!-- Boxity SDK: loads beside the game's own code (async: on a slow phone it took 2 s, and held the game's script back all that time). The game starts its engine meanwhile and waits for it (window.__sdkLoad) only before its first SDK call (boxity.init in src/main.ts) -->
     <script>window.__sdkLoad = new Promise(function (done) { window.__sdkLoaded = done })</script>
     <!-- (fetchpriority: an async script is fetched at low priority, behind the game's own code: 2 to 2.8 s on a phone on 4G, and the way into a room waits for it) -->
     <script async fetchpriority="high" src="https://sdk.bloxity.io/v1/legion-sdk.min.js" onload="__sdkLoaded(true)" onerror="__sdkLoaded(false)"></script>
     <!-- the way into a room (src/network warmJoin) asks these servers first thing: their connections are opened now, while the game's code downloads. Quick Play's server; the matchmaker twice: the SDK asks it without cookies, the Colyseus client with them -->
-    <link rel="preconnect" href="https://build-a-fort.host.bloxity.io" crossorigin />
+    <link rel="preconnect" href="https://bed-battles.host.bloxity.io" crossorigin />
     <link rel="preconnect" href="https://play.bloxity.io" crossorigin />
     <link rel="preconnect" href="https://play.bloxity.io" />
     <!-- the boot screen: styled from the first byte (the game's stylesheet comes with its script), nothing unstyled shows -->
@@ -58,10 +58,10 @@
       .ls-cloud.c2 { top: 82%; width: 48vw; background: #c9bcff12; animation-duration: 120s; animation-delay: -70s; }
       .ls-cloud.c3 { top: 60%; width: 20vw; animation-duration: 70s; animation-delay: -30s; }
       .ls-head { z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-      /* the name in blocks (index.html #bw-logo): the same in every browser, no font to wait for */
+      /* the name in blocks (index.html #bw-logo, "BED BATTLES"): the same in every browser, no font to wait for */
       .ls-logo { position: relative; margin: 0; line-height: 0; }
       .ls-logo::before { content: ''; position: absolute; inset: -40% -10%; z-index: -1; background: radial-gradient(closest-side, #ff7a5a2e, #0000); }
-      .ls-logo svg { width: min(460px, 84vw, 74vh); aspect-ratio: 42 / 8; overflow: visible; }
+      .ls-logo svg { width: min(640px, 90vw, 111vh); aspect-ratio: 63 / 8; overflow: visible; }
       .ls-tag { display: flex; align-items: center; gap: 6px; font-size: clamp(11px, 2.4vw, 14px); letter-spacing: 3px; text-transform: uppercase; color: #d8d0ff; text-shadow: 1px 1px 0 #000; }
       .ls-tag span { margin: 0 8px; }
       .ls-tag i { width: 9px; height: 9px; box-shadow: inset 0 -2px 0 #0005, 0 0 0 1px #000a; }
@@ -104,7 +104,7 @@
       /* a phone held sideways: little room up and down */
       @media (max-height: 430px) {
         .ls { gap: 8px; padding-bottom: 30px; box-sizing: border-box; --u: min(14px, calc(92vw / 44), calc(100vh / 42)); }
-        .ls-logo svg { width: min(460px, 62vh); }
+        .ls-logo svg { width: min(640px, 93vh); }
         .ls-moon { top: 6%; right: 7%; width: 40px; height: 40px; }
         .ls-tip { bottom: calc(2vh + env(safe-area-inset-bottom, 0px)); font-size: 12px; padding: 4px 10px; }
       }
@@ -142,8 +142,8 @@
         <rect x="12.3" y="1.7" width="1.1" height="1" fill="#ffd66b"/>
         <rect x="13.1" y="3" width="1.5" height="1.1" fill="currentColor"/>
       </symbol>
-      <symbol id="bw-logo" viewBox="0 0 42 8" shape-rendering="crispEdges">
-        <defs><pattern id="bw-face" width="1" height="1" patternUnits="userSpaceOnUse"><rect width="1" height="1" fill="#fff1cf"/><rect width="1" height=".18" fill="#fff"/><rect y=".82" width="1" height=".18" fill="#e3bf7c"/><rect x=".86" width=".14" height="1" fill="#efd295"/></pattern><path id="bw-letters" d="M0 0h4v1h-4zM0 1h1v1h-1zM4 1h1v1h-1zM0 2h1v1h-1zM4 2h1v1h-1zM0 3h4v1h-4zM0 4h1v1h-1zM4 4h1v1h-1zM0 5h1v1h-1zM4 5h1v1h-1zM0 6h4v1h-4zM6 0h5v1h-5zM6 1h1v1h-1zM6 2h1v1h-1zM6 3h4v1h-4zM6 4h1v1h-1zM6 5h1v1h-1zM6 6h5v1h-5zM12 0h4v1h-4zM12 1h1v1h-1zM16 1h1v1h-1zM12 2h1v1h-1zM16 2h1v1h-1zM12 3h1v1h-1zM16 3h1v1h-1zM12 4h1v1h-1zM16 4h1v1h-1zM12 5h1v1h-1zM16 5h1v1h-1zM12 6h4v1h-4zM18 0h1v1h-1zM22 0h1v1h-1zM18 1h1v1h-1zM22 1h1v1h-1zM18 2h1v1h-1zM22 2h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM22 3h1v1h-1zM18 4h1v1h-1zM20 4h1v1h-1zM22 4h1v1h-1zM18 5h2v1h-2zM21 5h2v1h-2zM18 6h1v1h-1zM22 6h1v1h-1zM25 0h3v1h-3zM24 1h1v1h-1zM28 1h1v1h-1zM24 2h1v1h-1zM28 2h1v1h-1zM24 3h5v1h-5zM24 4h1v1h-1zM28 4h1v1h-1zM24 5h1v1h-1zM28 5h1v1h-1zM24 6h1v1h-1zM28 6h1v1h-1zM30 0h4v1h-4zM30 1h1v1h-1zM34 1h1v1h-1zM30 2h1v1h-1zM34 2h1v1h-1zM30 3h4v1h-4zM30 4h1v1h-1zM32 4h1v1h-1zM30 5h1v1h-1zM33 5h1v1h-1zM30 6h1v1h-1zM34 6h1v1h-1zM37 0h4v1h-4zM36 1h1v1h-1zM36 2h1v1h-1zM37 3h3v1h-3zM40 4h1v1h-1zM40 5h1v1h-1zM36 6h4v1h-4z"/></defs>
+      <symbol id="bw-logo" viewBox="0 0 63 8" shape-rendering="crispEdges">
+        <defs><pattern id="bw-face" width="1" height="1" patternUnits="userSpaceOnUse"><rect width="1" height="1" fill="#fff1cf"/><rect width="1" height=".18" fill="#fff"/><rect y=".82" width="1" height=".18" fill="#e3bf7c"/><rect x=".86" width=".14" height="1" fill="#efd295"/></pattern><path id="bw-letters" d="M0 0h4v1h-4zM0 1h1v1h-1zM4 1h1v1h-1zM0 2h1v1h-1zM4 2h1v1h-1zM0 3h4v1h-4zM0 4h1v1h-1zM4 4h1v1h-1zM0 5h1v1h-1zM4 5h1v1h-1zM0 6h4v1h-4zM6 0h5v1h-5zM6 1h1v1h-1zM6 2h1v1h-1zM6 3h4v1h-4zM6 4h1v1h-1zM6 5h1v1h-1zM6 6h5v1h-5zM12 0h4v1h-4zM12 1h1v1h-1zM16 1h1v1h-1zM12 2h1v1h-1zM16 2h1v1h-1zM12 3h1v1h-1zM16 3h1v1h-1zM12 4h1v1h-1zM16 4h1v1h-1zM12 5h1v1h-1zM16 5h1v1h-1zM12 6h4v1h-4zM21 0h4v1h-4zM21 1h1v1h-1zM25 1h1v1h-1zM21 2h1v1h-1zM25 2h1v1h-1zM21 3h4v1h-4zM21 4h1v1h-1zM25 4h1v1h-1zM21 5h1v1h-1zM25 5h1v1h-1zM21 6h4v1h-4zM28 0h3v1h-3zM27 1h1v1h-1zM31 1h1v1h-1zM27 2h1v1h-1zM31 2h1v1h-1zM27 3h5v1h-5zM27 4h1v1h-1zM31 4h1v1h-1zM27 5h1v1h-1zM31 5h1v1h-1zM27 6h1v1h-1zM31 6h1v1h-1zM33 0h5v1h-5zM35 1h1v1h-1zM35 2h1v1h-1zM35 3h1v1h-1zM35 4h1v1h-1zM35 5h1v1h-1zM35 6h1v1h-1zM39 0h5v1h-5zM41 1h1v1h-1zM41 2h1v1h-1zM41 3h1v1h-1zM41 4h1v1h-1zM41 5h1v1h-1zM41 6h1v1h-1zM45 0h1v1h-1zM45 1h1v1h-1zM45 2h1v1h-1zM45 3h1v1h-1zM45 4h1v1h-1zM45 5h1v1h-1zM45 6h5v1h-5zM51 0h5v1h-5zM51 1h1v1h-1zM51 2h1v1h-1zM51 3h4v1h-4zM51 4h1v1h-1zM51 5h1v1h-1zM51 6h5v1h-5zM58 0h4v1h-4zM57 1h1v1h-1zM57 2h1v1h-1zM58 3h3v1h-3zM61 4h1v1h-1zM61 5h1v1h-1zM57 6h4v1h-4z"/></defs>
         <use href="#bw-letters" y=".62" fill="#3a0b10"/>
         <use href="#bw-letters" y=".34" fill="#c0392f"/>
         <use href="#bw-letters" fill="url(#bw-face)"/>
@@ -163,11 +163,30 @@
         <rect x="9.6" y="5.2" width="2.4" height="2.4" fill="#e0483f"/>
         <rect x="9.6" y="5.2" width="2.4" height=".5" fill="#fff" opacity=".3"/>
       </symbol>
+      <!-- a bed from the side, its head on the left: oak frame, pillow, blanket in the team's colour (the svg's color) -->
+      <symbol id="bw-bed" viewBox="0 0 20 10" shape-rendering="crispEdges">
+        <rect y="1" width="2" height="9" fill="#8a5a36"/>
+        <rect y="1" width="2" height="1" fill="#c08a56"/>
+        <rect x="1" y="2" width="1" height="8" fill="#000" opacity=".22"/>
+        <rect x="18" y="4" width="2" height="6" fill="#8a5a36"/>
+        <rect x="18" y="4" width="2" height="1" fill="#c08a56"/>
+        <rect x="19" y="5" width="1" height="5" fill="#000" opacity=".22"/>
+        <rect x="2" y="5" width="16" height="2" fill="#efe9dc"/>
+        <rect x="2" y="7" width="16" height="1" fill="#8a5a36"/>
+        <rect x="2" y="8" width="1" height="2" fill="#5b3a1e"/>
+        <rect x="17" y="8" width="1" height="2" fill="#5b3a1e"/>
+        <rect x="2" y="3" width="4" height="2" fill="#fffaf0"/>
+        <rect x="2" y="4.3" width="4" height=".7" fill="#d9d0bd"/>
+        <rect x="6" y="4" width="12" height="3" fill="currentColor"/>
+        <rect x="6" y="4" width="12" height=".7" fill="#fff" opacity=".32"/>
+        <rect x="6" y="6.3" width="12" height=".7" fill="#000" opacity=".25"/>
+        <rect x="6" y="4" width=".7" height="3" fill="#fff" opacity=".2"/>
+      </symbol>
     </svg>
     <div id="boot" class="ls" aria-live="polite">
       <div class="ls-stars"></div><i class="ls-moon"></i><i class="ls-cloud c1"></i><i class="ls-cloud c2"></i><i class="ls-cloud c3"></i>
       <div class="ls-head">
-        <h1 class="ls-logo"><svg viewBox="0 0 42 8" role="img" aria-label="BedWars"><use href="#bw-logo" width="42" height="8"/></svg></h1>
+        <h1 class="ls-logo"><svg viewBox="0 0 63 8" role="img" aria-label="Bed Battles"><use href="#bw-logo" width="63" height="8"/></svg></h1>
         <div class="ls-tag"><i class="t1"></i><i class="t2"></i><span>Protect your bed · Break theirs</span><i class="t3"></i><i class="t4"></i></div>
       </div>
       <div class="bw-scene" aria-hidden="true"><svg class="isl back g" viewBox="0 0 16 16"><use href="#bw-isl" width="16" height="16"/></svg><svg class="isl back y" viewBox="0 0 16 16"><use href="#bw-isl" width="16" height="16" transform="matrix(-1 0 0 1 16 0)"/></svg><svg class="isl r" viewBox="0 0 16 16"><use href="#bw-isl" width="16" height="16"/></svg><div class="bridge"><b></b><div class="walker"><svg viewBox="0 0 12 20"><use href="#bw-guy" width="12" height="20"/></svg></div></div><svg class="isl b" viewBox="0 0 16 16"><use href="#bw-isl" width="16" height="16" transform="matrix(-1 0 0 1 16 0)"/></svg></div>
@@ -204,7 +223,7 @@
           clearInterval(window.__bootTimer)
           var gone = [b.querySelector('.pct'), b.querySelector('.ls-tip')]
           for (var i = 0; i < gone.length; i++) if (gone[i]) gone[i].parentNode.removeChild(gone[i])
-          b.querySelector('.step').textContent = why === 'webgl' ? 'This browser could not start 3D graphics (WebGL).' : 'This browser is too old to run BedWars.'
+          b.querySelector('.step').textContent = why === 'webgl' ? 'This browser could not start 3D graphics (WebGL).' : 'This browser is too old to run Bed Battles.'
           var help = why === 'webgl'
             ? ['Turn on hardware acceleration in the browser settings', 'Update the browser (Chrome, Edge, Safari or Firefox)', 'Close other tabs and apps, then reload', 'Or try another browser or device']
             : ['Update the browser to its newest version', 'Or open the game in Chrome, Edge, Safari or Firefox', 'On a phone or tablet: update the system (iOS 15 or newer, a recent Android)']

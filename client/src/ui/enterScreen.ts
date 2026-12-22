@@ -80,7 +80,7 @@ export default class EnterScreen {
   }
 
   /**
-   * Up at once, the bridge not begun (title: the world's name, shown under the game's: "BedWars · Solo"
+   * Up at once, the bridge not begun (title: the world's name, shown under the game's: "Bed Battles · Solo"
    * shows Solo): as a world is chosen, before the heavy part of starting it (so the screen shows at the
    * tap, not after it). Already up: the same tip stays.
    */
@@ -96,7 +96,7 @@ export default class EnterScreen {
     this.pctShown = -1
     this.stepShown = ''
     this.readyFrames = 0
-    this.titleEl.textContent = title.replace(/^BedWars( · )?/, '') || TAG
+    this.titleEl.textContent = title.replace(/^Bed Battles( · )?/, '') || TAG
     if (!again) {
       const tips = loadTips()
       this.tipEl.textContent = tips[Math.floor(Math.random() * tips.length)] ?? ''

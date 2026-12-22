@@ -39,6 +39,10 @@ export type EffectName =
   | 'whoop'
   | 'bonk'
   | 'bloop'
+  // funny BedWars moments (the user, 2026-12-22): a clown's bulb horn (a player poofs), a party popper
+  // (a final kill's confetti)
+  | 'honk'
+  | 'popper'
 
 const rng = (seed: number) => () => {
   seed = (seed * 1664525 + 1013904223) >>> 0
@@ -365,6 +369,27 @@ const RECIPES: Record<EffectName, (ctx: BaseAudioContext) => AudioBuffer> = {
       return Math.sin(phase) * Math.min(1, s / 0.004) * Math.exp(-s * 22)
     })
   },
+  // a clown's bulb horn: a reedy "hon-k", the pitch squeezed up then sagging
+  honk: ctx => {
+    let phase = 0
+    return make(ctx, 0.38, 0.45, 965, (t, r) => {
+      const squeeze = t < 0.17 ? 1 : 1.32
+      const f = 360 * squeeze * (1 - 0.1 * Math.min(1, (t % 0.17) / 0.17)) * (1 + 0.02 * Math.sin(TWO_PI * 31 * t))
+      phase += (TWO_PI * f) / ctx.sampleRate
+      // a reed: a squared-off wave, a little breath
+      const reed = Math.tanh(Math.sin(phase) * 3.2) + 0.35 * Math.sin(phase * 3)
+      const s = t % 0.17
+      const env = Math.min(1, s / 0.012) * Math.min(1, (0.17 - s) / 0.03)
+      return (reed + (r() * 2 - 1) * 0.06) * env
+    })
+  },
+  // a party popper: a sharp pop, then a bright fizz of paper falling away
+  popper: ctx =>
+    make(ctx, 0.6, 0.5, 966, (t, r) => {
+      const pop = (r() * 2 - 1) * Math.exp(-t * 160) + Math.sin(TWO_PI * 180 * t) * Math.exp(-t * 40) * 0.6
+      const fizz = (r() * 2 - 1) * 0.22 * Math.min(1, t / 0.03) * Math.exp(-t * 6) * (0.6 + 0.4 * Math.sin(TWO_PI * 23 * t))
+      return pop + fizz
+    })
 }
 
 export const EFFECT_NAMES = Object.keys(RECIPES) as EffectName[]

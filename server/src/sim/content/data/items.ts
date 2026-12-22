@@ -113,7 +113,8 @@ export const ITEMS: ItemData[] = [
   { id: 'gel', name: 'Gel', category: 'misc' },
   { id: 'egg', name: 'Egg', category: 'food', stack: 16, use: 'throw' },
   // BedWars (sim/bedwars.ts): only its shop sells them; thrown, the match does what they do (rooms/bedwars.ts)
-  { id: 'blast_orb', name: 'Blast Orb', category: 'misc', stack: 16, use: 'throw' },
+  // (shown as the Fireball since 2026-12-22; the id stays)
+  { id: 'blast_orb', name: 'Fireball', category: 'misc', stack: 16, use: 'throw' },
   { id: 'bridge_egg', name: 'Bridge Egg', category: 'misc', stack: 16, use: 'throw' },
   { id: 'warp_pearl', name: 'Warp Pearl', category: 'misc', stack: 16, use: 'throw' },
   // (one to a slot: it carries its Gale enchantment)

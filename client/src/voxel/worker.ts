@@ -9,7 +9,7 @@
  * Worker -> main: data {cx, cz, data}, mesh {cx, cz, vis} (a chunk's mesh is ready: its cave-culling
  *   table), region / patch (regions.ts)
  */
-import { chunkInMap, generateChunk, lookSeedOf } from '../../../server/src/sim/worldgen.ts'
+import { chunkInMap, generateChunk, lookSeedOf, type GenOptions } from '../../../server/src/sim/worldgen.ts'
 import { CHUNK_VOLUME, chunkKey, blockIndex } from '../../../server/src/sim/voxel.ts'
 import { CHUNK } from '../../../server/src/sim/constants.ts'
 import { meshChunk, setCutoutTiles, setHideGrass, shapeOf } from './mesher'
@@ -19,7 +19,7 @@ import { RegionBuilder, regionKeyOf } from './regions'
 
 type Want = { cx: number; cz: number; mesh: boolean }
 type Msg =
-  | { type: 'init'; seed: number; gen: number; version: number; cut?: Uint8Array; grass?: boolean; flowers?: boolean; lod?: number }
+  | { type: 'init'; seed: number; gen: number; version: number; map?: number; layout?: number; cut?: Uint8Array; grass?: boolean; flowers?: boolean; lod?: number }
   | { type: 'grass'; show: boolean }
   | { type: 'flowers'; on: boolean }
   | { type: 'lod'; chunks: number }
@@ -38,7 +38,7 @@ const APRON = 8
 let seed = 0
 let gen = 0
 /** world generation options: its generation version (1: worlds made before content phase 7) */
-let genOptions = { version: 1 }
+let genOptions: GenOptions = { version: 1 }
 /** Build Ground: only the layout's chunks exist (main thread: voxel/index.ts) */
 /** made worlds with a map (Build Ground, BedWars): only its chunks exist (null: every chunk), and the look of its grass */
 let inMap: ((cx: number, cz: number) => boolean) | null = null
@@ -115,7 +115,7 @@ self.onmessage = (e: MessageEvent<Msg>) => {
     flowerChunks.clear()
     seed = m.seed
     gen = m.gen
-    genOptions = { version: m.version || 1 }
+    genOptions = { version: m.version || 1, map: m.map || 0, layout: m.layout || 4 }
     inMap = chunkInMap(genOptions.version)
     lookSeed = lookSeedOf(genOptions.version)
     data.clear()

@@ -5,10 +5,14 @@
  * with the team's bed standing comes back after RESPAWN_SECONDS; without it the player is out and
  * watches. The last team with anyone left wins; after END_SECONDS everyone is sent back to the lobby
  * (sim/lobby.ts) and the map is made new for whoever stayed. The match type (sim/modes.ts) sets the
- * seats and the team size: the players are shared out into as many teams (2 to 4) as fill up.
+ * seats, the team size and the teams (4, or 8 on the eight-island layout): the players are shared out into
+ * as many teams (2 to the layout's) as fill up.
  * A match that is not full BOT_WAIT_SECONDS after its first player came in starts all the same, with bots
  * in the empty seats (rooms/bots.ts: the room adds them); a player who comes in before the start takes a
  * bot's seat.
+ * A private room (sim/modes.ts PRIVATE_ROOM) never starts on its own: its host (the first player in, then
+ * the next) picks the match type and presses Start; bots fill the teams then only if the host turned them
+ * on. After the match everyone stays in the room for the next one.
  *
  * The room (WorldRoom) owns the players, their inventories and the world; it calls in here on joins,
  * leaves, deaths, block changes, purchases and every tick, and the match tells each player what they
@@ -27,7 +31,7 @@ import { BLOCK_DATA } from '../sim/content/index.ts'
 import { addEffect } from '../sim/effects.ts'
 import { pickItemFor } from '../sim/inventory.ts'
 import { editKey } from '../sim/voxel.ts'
-import type { ModeDef } from '../sim/modes.ts'
+import { privateMode, typeOf, type ModeDef } from '../sim/modes.ts'
 import type { RoomGame } from './game.ts'
 import {
   ARMOR_METAL,
@@ -44,7 +48,6 @@ import {
   CURRENCIES,
   CURRENCY_NAME,
   DIAMOND_EVERY,
-  DIAMOND_GENS,
   DIAMOND_MAX,
   END_SECONDS,
   FORGE_JADE_EVERY,
@@ -66,7 +69,7 @@ import {
   START_FULL_SECONDS,
   START_SECONDS,
   SWORDS,
-  TEAMS,
+  TEAM_LOOKS,
   TNT_BREAK,
   TNT_CHAIN,
   TNT_DAMAGE,
@@ -78,23 +81,29 @@ import {
   UPGRADE_COST,
   VOID_Y,
   WAIT_SPOT,
+  BW_MAPS,
   bwBedTeam,
   bwBlastProof,
   bwChestTeam,
+  bwDiamondGens,
   bwMayPlace,
   bwPlaced,
+  bwRandomMap,
+  bwTeams,
   nearShop,
   newGear,
   newUpgrades,
   shopItem,
   shopRefusal,
   teamBed,
+  teamAt,
   teamChest,
   teamDef,
   teamGen,
   teamSpawn,
   teamYaw,
   upgradePrice,
+  type BwLayout,
   type BwMessage,
   type BwPhase,
   type BwPlayerView,
@@ -135,7 +144,16 @@ export type BwHost = {
   addBots(n: number): void
   removeBots(): void
   isBot(id: string): boolean
+  /** a private room's host changed the match type: the room's listing says so */
+  retitle?(mode: ModeDef): void
+  /** the map being played (sim/bedwars.ts BW_MAPS) and its layout (4 or 8 islands), and another: the world made new from the start */
+  map(): number
+  layout(): BwLayout
+  setMap(map: number, layout: BwLayout): void
 }
+/** a private room: its code and PIN (its players know both), whether bots fill the teams at the start, and
+ *  the map its host picked (-1: a new one at random for every match) */
+export type BwPrivateRoom = { code: string; pin: string; bots: boolean; map: number }
 
 type Member = {
   team: number
@@ -171,7 +189,9 @@ const TRAP_EVERY = 0.25
 const MAX_FLYING = 48
 const MAX_BRIDGE = 360
 /** each team's wool block (bridge eggs) */
-const WOOL = TEAMS.map(t => BLOCK_DATA.find(b => b?.name === `${t.dye}_wool`)?.id ?? B.air)
+const WOOL = TEAM_LOOKS.map(t => BLOCK_DATA.find(b => b?.name === `${t.dye}_wool`)?.id ?? B.air)
+/** most teams in a match (the eight-island layout): the per-team lists' length */
+const MAX_TEAMS = TEAM_LOOKS.length
 /** a thrown thing on its way: a blast orb bursts, a warp pearl lands, lit TNT (its cell) blows up (when: ms) */
 type Flying = { at: number; kind: 'blast' | 'warp' | 'tnt'; by: string; x: number; y: number; z: number }
 type BridgeBlock = { at: number; x: number; y: number; z: number; id: number }
@@ -181,6 +201,9 @@ const byTime = (a: BridgeBlock, b: BridgeBlock) => a.at - b.at
 const FUSE_HEARD = 24
 /** the match's numbers go to everyone this often anyway (s), so countdowns stay right */
 const STATE_EVERY = 5
+
+/** a position to a tenth of a block (small messages) */
+const tenth = (v: number) => Math.round(v * 10) / 10
 
 const shuffle = <T>(list: T[]) => {
   for (let i = list.length - 1; i > 0; i--) {
@@ -193,10 +216,14 @@ const shuffle = <T>(list: T[]) => {
 export class BedWarsMatch implements RoomGame {
   constructor(
     private host: BwHost,
-    private mode: ModeDef
+    private mode: ModeDef,
+    /** a private room (null: a public match, which starts by itself) */
+    private priv: BwPrivateRoom | null = null
   ) {}
 
   phase: BwPhase = 'waiting'
+  /** a private room's host (a session id): the first player in, then the next when they go; '' none */
+  private owner = ''
   /** when the countdown or the end screen is over (ms) */
   private phaseEnds = 0
   /** waiting: when the bots fill the empty seats (ms; the countdown then runs START_FULL_SECONDS); 0: nobody in yet */
@@ -204,13 +231,13 @@ export class BedWarsMatch implements RoomGame {
   private startedAt = 0
   private members = new Map<string, Member>()
   /** per team (index id - 1): playing this match, its bed standing, already out */
-  private used = [false, false, false, false]
-  private beds = [false, false, false, false]
-  private gone = [false, false, false, false]
+  private used: boolean[] = Array(MAX_TEAMS).fill(false)
+  private beds: boolean[] = Array(MAX_TEAMS).fill(false)
+  private gone: boolean[] = Array(MAX_TEAMS).fill(false)
   private winner = 0
-  /** generator clocks (s since each last made one) */
-  private ironT = [0, 0, 0, 0]
-  private goldT = [0, 0, 0, 0]
+  /** generator clocks (s since each last made one): the teams', the four diamond ones' */
+  private ironT: number[] = Array(MAX_TEAMS).fill(0)
+  private goldT: number[] = Array(MAX_TEAMS).fill(0)
   private diamondT = [0, 0, 0, 0]
   private jadeT = [0, 0]
   private diamondLevel = 0
@@ -222,9 +249,9 @@ export class BedWarsMatch implements RoomGame {
   /** the countdown's last whole second said */
   private lastSecond = -1
   /** per team (index id - 1): what it has bought for everyone on it */
-  private ups: TeamUpgrades[] = TEAMS.map(() => newUpgrades())
+  private ups: TeamUpgrades[] = TEAM_LOOKS.map(() => newUpgrades())
   /** the island forge's jade clocks (s) */
-  private forgeJadeT = [0, 0, 0, 0]
+  private forgeJadeT: number[] = Array(MAX_TEAMS).fill(0)
   private trapTimer = 0
   /** blast orbs and warp pearls in the air; bridge blocks still to be laid (in time order) */
   private flying: Flying[] = []
@@ -232,6 +259,19 @@ export class BedWarsMatch implements RoomGame {
   private path: ArrowPath = { hit: 'none', x: 0, y: 0, z: 0, t: 0, mobId: -1 }
   /** players who dropped out of the running match, by identity: they may come back (REJOIN_MS) */
   private away = new Map<string, Away>()
+
+  /** the map's layout (4 or 8 islands: the match type's teams; the bots find their way by it) */
+  get layout(): BwLayout {
+    return this.host.layout()
+  }
+  /** the layout's teams, in the order players are shared out */
+  private get teams() {
+    return bwTeams(this.host.layout())
+  }
+  /** team `id` on the map (its look and its island); undefined: none */
+  islandOf(id: number) {
+    return teamAt(id, this.host.layout())
+  }
 
   // ------------------------------------------------------------ messages
 
@@ -270,15 +310,16 @@ export class BedWarsMatch implements RoomGame {
     const next = this.phase === 'playing' ? BW_EVENTS[this.eventsDone] : undefined
     // waiting with bots on: to the start (the bots come in START_FULL_SECONDS before it)
     const ends = timed ? this.phaseEnds : this.phase === 'waiting' && this.fillAt ? this.fillAt + START_FULL_SECONDS * 1000 : 0
+    const p = this.priv
     return {
       k: 'state',
       phase: this.phase,
       left: ends ? Math.max(0, Math.ceil((ends - now) / 1000)) : -1,
       n: this.members.size,
-      need: BOTS_ON ? 1 : BW_MIN_PLAYERS,
+      need: (p ? p.bots : BOTS_ON) ? 1 : BW_MIN_PLAYERS,
       max: this.mode.seats,
       mode: this.mode.name,
-      teams: TEAMS.filter(t => this.used[t.id - 1]).map(t => ({ id: t.id, bed: this.beds[t.id - 1], alive: this.alive(t.id), size: this.size(t.id) })),
+      teams: this.teams.filter(t => this.used[t.id - 1]).map(t => ({ id: t.id, bed: this.beds[t.id - 1], alive: this.alive(t.id), size: this.size(t.id) })),
       team: m?.team ?? 0,
       out: !!m?.out,
       next: next?.name ?? '',
@@ -290,7 +331,10 @@ export class BedWarsMatch implements RoomGame {
       dIn: Math.max(0, Math.ceil(this.diamondEvery() - this.diamondT[0])),
       jl: this.jadeLevel + 1,
       jIn: Math.max(0, Math.ceil(this.jadeEvery() - this.jadeT[0])),
-      winner: this.winner
+      winner: this.winner,
+      map: this.host.map(),
+      layout: this.host.layout(),
+      ...(p ? { priv: { code: p.code, pin: p.pin, team: this.mode.team, teams: this.mode.teams, bots: p.bots, map: p.map, host: id === this.owner, hostName: this.owner ? this.host.name(this.owner) : '' } } : {})
     }
   }
   private playerList(forId: string): BwPlayerView[] {
@@ -315,7 +359,7 @@ export class BedWarsMatch implements RoomGame {
   spawnFor(id: string): Spot {
     const m = this.members.get(id)
     if (!m) return this.phase === 'playing' || this.phase === 'ended' ? { ...SPECTATE_SPOT } : { ...WAIT_SPOT }
-    const t = teamDef(m.team)
+    const t = this.islandOf(m.team)
     if (this.phase === 'playing' && t && !m.out) return teamSpawn(t)
     return m.out ? { ...SPECTATE_SPOT } : { ...WAIT_SPOT }
   }
@@ -331,6 +375,8 @@ export class BedWarsMatch implements RoomGame {
       inv.effects = {}
       this.host.invChanged(id)
     }
+    // a private room without a host (the first player in, or everyone left): this player is it
+    if (this.priv && !this.owner && !this.host.isBot(id)) this.owner = id
     // (handed over from their old connection: handOver)
     const kept = this.members.get(id)
     if (kept) {
@@ -357,6 +403,7 @@ export class BedWarsMatch implements RoomGame {
     // (the old connection's leave then finds nothing)
     this.members.delete(oldId)
     this.members.set(newId, m)
+    if (this.owner === oldId) this.owner = newId
   }
 
   /** the same player (by identity) dropped out of the running match lately: their place back */
@@ -426,8 +473,18 @@ export class BedWarsMatch implements RoomGame {
       } else this.feed(`${name} left the game`, teamDef(m.team)?.css)
       this.checkTeams()
     }
+    // a private room's host left: the player in longest is the host now
+    if (this.owner === id) {
+      this.owner = ''
+      for (const other of this.members.keys())
+        if (!this.host.isBot(other)) {
+          this.owner = other
+          this.feed(`${this.host.name(other)} is the host now`)
+          break
+        }
+    }
     // the last player left before the start: the bots go too, the match waits for the next player
-    if (BOTS_ON && !this.host.isBot(id) && (this.phase === 'waiting' || this.phase === 'starting') && this.people() === 0) {
+    if ((BOTS_ON || this.priv) && !this.host.isBot(id) && (this.phase === 'waiting' || this.phase === 'starting') && this.people() === 0) {
       this.host.removeBots()
       this.fillAt = 0
       this.phase = 'waiting'
@@ -462,12 +519,12 @@ export class BedWarsMatch implements RoomGame {
 
   /** may player `id` break the block at (x, y, z)? Only blocks players put down (beds: breakBed) */
   mayBreak(id: string, x: number, y: number, z: number) {
-    return !!this.playing(id) && bwPlaced(x, y, z)
+    return !!this.playing(id) && bwPlaced(x, y, z, this.host.map(), this.host.layout())
   }
 
   /** may player `id` put a block at (x, y, z)? */
   mayPlace(id: string, x: number, y: number, z: number) {
-    return !!this.playing(id) && bwMayPlace(x, y, z)
+    return !!this.playing(id) && bwMayPlace(x, y, z, this.host.layout())
   }
 
   // ------------------------------------------------------------ what the bots see (rooms/bots.ts)
@@ -510,6 +567,14 @@ export class BedWarsMatch implements RoomGame {
   private checkStart() {
     const n = this.members.size
     const now = Date.now()
+    if (this.priv) {
+      // (only the host starts a private room's match: hostStart; too few left in its countdown: it waits again)
+      if (this.phase === 'starting' && n < BW_MIN_PLAYERS) {
+        this.phase = 'waiting'
+        this.feed('Not enough players: waiting for more')
+      }
+      return
+    }
     if (BOTS_ON) {
       if (this.phase === 'waiting' && n >= this.mode.seats) {
         this.phase = 'starting'
@@ -531,14 +596,62 @@ export class BedWarsMatch implements RoomGame {
   }
 
   /**
+   * A private room's host pressed Start: two players at least (or one, with bots on: they fill the type's
+   * teams at its team size first), then the short countdown. Anyone else, or at any other time: nothing.
+   */
+  hostStart(id: string) {
+    const p = this.priv
+    if (!p || id !== this.owner || this.phase !== 'waiting') return
+    if (!p.bots && this.members.size < BW_MIN_PLAYERS) {
+      this.send(id, { k: 'feed', text: `A match needs ${BW_MIN_PLAYERS} players: wait for a friend, or turn the bots on`, c: '#ff5a5a' })
+      return
+    }
+    if (p.bots) {
+      // (each comes in through join; the room's seats cap them)
+      const empty = Math.min(this.mode.seats, this.mode.team * this.mode.teams) - this.members.size
+      if (empty > 0) {
+        this.host.addBots(empty)
+        this.feed(empty === 1 ? 'A bot joined to fill the teams' : `${empty} bots joined to fill the teams`)
+      }
+    }
+    this.phase = 'starting'
+    this.phaseEnds = Date.now() + START_FULL_SECONDS * 1000
+    this.lastSecond = -1
+    this.feed(`${this.host.name(id)} started the match`, '#4cd964')
+    this.sendStateAll()
+  }
+
+  /**
+   * A private room's host changed the match type (team size and teams: sim/modes.ts PRIVATE_TYPES; teams
+   * missing: the same as now), the bots or the map (-1: at random), while it waits. Another layout: the
+   * world is made new.
+   */
+  hostSettings(id: string, team: unknown, bots: unknown, map: unknown, teams?: unknown) {
+    const p = this.priv
+    if (!p || id !== this.owner || this.phase !== 'waiting') return
+    if (typeof bots === 'boolean') p.bots = bots
+    // (the type first: another map and another layout at once make the world new once)
+    const n = typeof teams === 'number' ? teams : this.mode.teams
+    if (typeof team === 'number' && typeOf(team, n) && (team !== this.mode.team || n !== this.mode.teams)) {
+      this.mode = privateMode(team, n)
+      this.host.retitle?.(this.mode)
+    }
+    if (typeof map === 'number' && Number.isInteger(map) && map >= -1 && map < BW_MAPS.length && map !== p.map) p.map = map
+    const next = p.map >= 0 ? p.map : this.host.map()
+    if (next !== this.host.map() || this.mode.teams !== this.host.layout()) this.changeMap(next)
+    this.sendStateAll()
+  }
+
+  /**
    * The countdown is over: teams, islands, kits, go. As many teams as the players fill at the match
-   * type's team size (2 at least, 4 at most), shared out in turn: 5 in Doubles play 2, 2 and 1.
+   * type's team size (2 at least, the layout's teams at most), shared out in turn: 5 in Doubles play 2, 2 and 1.
    */
   private start() {
     // (the players first, then the bots: the players go to different teams, the bots fill them up)
     const all = shuffle([...this.members.keys()])
     const ids = [...all.filter(id => !this.host.isBot(id)), ...all.filter(id => this.host.isBot(id))]
-    const teams = Math.min(ids.length, TEAMS.length, Math.max(2, Math.ceil(ids.length / this.mode.team)))
+    const list = this.teams
+    const teams = Math.min(ids.length, list.length, Math.max(2, Math.ceil(ids.length / this.mode.team)))
     ids.forEach((id, i) => {
       const m = this.members.get(id)!
       m.team = (i % teams) + 1
@@ -546,7 +659,7 @@ export class BedWarsMatch implements RoomGame {
       m.gear = newGear()
       m.kills = m.finals = m.beds = 0
     })
-    for (const t of TEAMS) {
+    for (const t of list) {
       const i = t.id - 1
       this.used[i] = i < teams
       this.beds[i] = this.used[i]
@@ -577,7 +690,7 @@ export class BedWarsMatch implements RoomGame {
   /** onto their island with their kit (the start of the match, or back from the dead) */
   private spawn(id: string, kind: 'start' | 'respawn') {
     const m = this.members.get(id)
-    const t = m ? teamDef(m.team) : undefined
+    const t = m ? this.islandOf(m.team) : undefined
     if (!m || !t) return
     m.dead = false
     const at = teamSpawn(t)
@@ -689,6 +802,8 @@ export class BedWarsMatch implements RoomGame {
     const fell = !!p && p.y - EYE_HEIGHT < BW_Y - 6
     const how = killer ? (fell ? `was knocked into the void by ${hit!.name}` : `was killed by ${hit!.name}`) : fell ? 'fell into the void' : 'died'
     this.feed(`${name} ${how}${final ? '. FINAL KILL!' : ''}`, teamDef(m.team)?.css)
+    // a funny send-off where they fell (the browsers near it draw it): a poof, or a final kill's confetti
+    if (p && !fell) this.sendAll({ k: 'fx', f: final ? 'final' : 'poof', x: tenth(p.x), y: tenth(p.y - EYE_HEIGHT + 1), z: tenth(p.z), c: teamDef(m.team)?.css })
     this.host.setGhost(id, true)
     if (final) {
       m.out = true
@@ -705,7 +820,7 @@ export class BedWarsMatch implements RoomGame {
   /** a bed broken by player `id` at (x, y, z): false when it may not be (their own, or not a bed of the match) */
   breakBed(id: string, x: number, y: number, z: number) {
     const m = this.playing(id)
-    const team = bwBedTeam(x, y, z)
+    const team = bwBedTeam(x, y, z, this.host.layout())
     if (!m || !team || !this.beds[team - 1]) return false
     if (team === m.team) {
       this.send(id, { k: 'title', t: '', s: "You can't break your own bed!", ms: 1600 })
@@ -718,7 +833,7 @@ export class BedWarsMatch implements RoomGame {
 
   /** both halves of a team's bed go (as everyone sees it) */
   private removeBed(team: number) {
-    const t = teamDef(team)
+    const t = this.islandOf(team)
     if (!t) return
     const b = teamBed(t)
     if (this.host.world.getBlock(b.foot.x, b.y, b.foot.z) !== B.air) this.host.session.putBlock(b.foot.x, b.y, b.foot.z, B.air)
@@ -727,10 +842,13 @@ export class BedWarsMatch implements RoomGame {
 
   /** a team's bed is gone: its players come back no more (by: who broke it; none: the timer) */
   private destroyBed(team: number, by: string | null, byCss?: string) {
-    const t = teamDef(team)
+    const t = this.islandOf(team)
     if (!t || !this.beds[team - 1]) return
     this.beds[team - 1] = false
     this.removeBed(team)
+    // feathers everywhere
+    const bed = teamBed(t)
+    this.sendAll({ k: 'fx', f: 'bed', x: (bed.foot.x + bed.head.x) / 2 + 0.5, y: bed.y + 0.6, z: (bed.foot.z + bed.head.z) / 2 + 0.5, c: t.css })
     for (const a of this.away.values()) if (a.m.team === team) a.m.out = true
     this.feed(by ? `${t.name} bed was destroyed by ${by}!` : `${t.name} bed broke!`, by ? byCss : t.css)
     this.sendTeam(team, { k: 'title', t: 'BED DESTROYED!', s: 'You will not come back if you die!', c: '#ff5a5a', ms: 3000 })
@@ -743,7 +861,7 @@ export class BedWarsMatch implements RoomGame {
   private checkTeams() {
     if (this.phase !== 'playing') return
     const left: number[] = []
-    for (const t of TEAMS) {
+    for (const t of this.teams) {
       const i = t.id - 1
       if (!this.used[i] || this.gone[i]) continue
       if (this.alive(t.id) > 0) {
@@ -787,7 +905,7 @@ export class BedWarsMatch implements RoomGame {
     let best = 0
     let bestScore = -1
     let tie = false
-    for (const t of TEAMS) {
+    for (const t of this.teams) {
       const i = t.id - 1
       if (!this.used[i] || this.gone[i]) continue
       let kills = 0
@@ -803,15 +921,28 @@ export class BedWarsMatch implements RoomGame {
     this.end(tie ? 0 : best)
   }
 
+  /**
+   * map `map` from the start, laid out for the match type's teams (the same one again: every edit gone);
+   * everyone's browser makes it new
+   */
+  private changeMap(map: number) {
+    const layout: BwLayout = this.mode.teams
+    const changed = map !== this.host.map() || layout !== this.host.layout()
+    this.host.setMap(map, layout)
+    if (changed) this.sendAll({ k: 'map', map, layout })
+  }
+
   /** the map made new, everyone back in the waiting room: the next match */
   private reset() {
     // the bots go (the next match fills its own empty seats)
     this.host.removeBots()
     this.fillAt = 0
-    this.host.world.clearEdits()
+    // the next map (the host's pick in a private room, else another at random): made new either way
+    const p = this.priv
+    this.changeMap(p && p.map >= 0 ? p.map : bwRandomMap(this.host.map()))
     this.host.session.sim.items.clear()
     // the team chests empty, the upgrades gone, nothing in the air
-    for (const t of TEAMS) {
+    for (const t of this.teams) {
       const c = teamChest(t)
       this.host.session.chests.remove(editKey(c.x, c.y, c.z))
     }
@@ -857,7 +988,7 @@ export class BedWarsMatch implements RoomGame {
     const p = this.host.player(id)
     if (!e || !m || !inv || !p) return
     const say = (ok: boolean, msg: string) => this.send(id, { k: 'buy', ok, msg })
-    const t = teamDef(m.team)
+    const t = this.islandOf(m.team)
     if (!this.playing(id) || !t) return say(false, 'The shop opens in a match')
     if (!nearShop(t, p.x, p.z)) return say(false, 'Go to your island\'s shop to buy')
     const why = shopRefusal(e, m.gear)
@@ -905,7 +1036,7 @@ export class BedWarsMatch implements RoomGame {
     const p = this.host.player(id)
     if (!d || !m || !inv || !p) return
     const say = (ok: boolean, msg: string) => this.send(id, { k: 'buy', ok, msg })
-    const t = teamDef(m.team)
+    const t = this.islandOf(m.team)
     if (!this.playing(id) || !t) return say(false, 'The shop opens in a match')
     if (!nearShop(t, p.x, p.z)) return say(false, "Go to your island's shop to buy")
     const u = this.ups[m.team - 1]
@@ -938,7 +1069,7 @@ export class BedWarsMatch implements RoomGame {
 
   /** may player `id` open the chest at (x, y, z)? A team's chest: its own players, or anyone once the team is out */
   mayOpenChest(id: string, x: number, y: number, z: number) {
-    const team = bwChestTeam(x, y, z)
+    const team = bwChestTeam(x, y, z, this.host.layout())
     if (!team) return true
     const m = this.playing(id)
     if (!m) return false
@@ -965,7 +1096,7 @@ export class BedWarsMatch implements RoomGame {
   pickedUp(id: string, item: string, count: number) {
     if (item !== 'iron_ingot' && item !== 'gold_ingot') return
     const m = this.playing(id)
-    const t = m ? teamDef(m.team) : undefined
+    const t = m ? this.islandOf(m.team) : undefined
     const p = this.host.player(id)
     if (!m || !t || !p) return
     const g = teamGen(t)
@@ -1129,10 +1260,11 @@ export class BedWarsMatch implements RoomGame {
 
   /** what is due of the thrown things: orbs burst, pearls land, bridge blocks are laid */
   private thrownTick(now: number) {
+    const layout = this.host.layout()
     let n = 0
     while (n < this.bridge.length && this.bridge[n].at <= now) {
       const b = this.bridge[n++]
-      if (bwMayPlace(b.x, b.y, b.z) && this.host.world.getBlock(b.x, b.y, b.z) === B.air) this.host.session.putBlock(b.x, b.y, b.z, b.id)
+      if (bwMayPlace(b.x, b.y, b.z, layout) && this.host.world.getBlock(b.x, b.y, b.z) === B.air) this.host.session.putBlock(b.x, b.y, b.z, b.id)
     }
     if (n) this.bridge.splice(0, n)
     for (let i = this.flying.length - 1; i >= 0; i--) {
@@ -1171,6 +1303,8 @@ export class BedWarsMatch implements RoomGame {
     const bx = Math.floor(x)
     const by0 = Math.floor(y)
     const bz = Math.floor(z)
+    const map = this.host.map()
+    const layout = this.host.layout()
     for (let dy = -r; dy <= r; dy++)
       for (let dz = -r; dz <= r; dz++)
         for (let dx = -r; dx <= r; dx++) {
@@ -1180,7 +1314,7 @@ export class BedWarsMatch implements RoomGame {
           const cz = bz + dz
           const id = this.host.world.getBlock(cx, cy, cz)
           if (id === B.tnt) this.light(cx, cy, cz, by, TNT_CHAIN)
-          else if (id !== B.air && !bwBlastProof(id) && bwPlaced(cx, cy, cz)) this.host.session.putBlock(cx, cy, cz, B.air)
+          else if (id !== B.air && !bwBlastProof(id) && bwPlaced(cx, cy, cz, map, layout)) this.host.session.putBlock(cx, cy, cz, B.air)
         }
     for (const [id] of this.members) {
       if (!this.playing(id)) continue
@@ -1190,7 +1324,8 @@ export class BedWarsMatch implements RoomGame {
       if (d >= hurts) continue
       const near = 1 - d / hurts
       const amount = Math.round(damage * near * (id === by ? 0.25 : 1))
-      this.host.blast(id, amount, x, z, 1.6 + 1.6 * near, by)
+      // (a push of 2 or more lifts higher in the browser: the fireball jump; the knockback stick's is 1.9)
+      this.host.blast(id, amount, x, z, 2 + 1.4 * near, by)
     }
     this.soundNear(x, z, 'boom', 40)
   }
@@ -1199,7 +1334,8 @@ export class BedWarsMatch implements RoomGame {
 
   tick(dt: number) {
     const now = Date.now()
-    if (BOTS_ON && (this.phase === 'waiting' || this.phase === 'starting')) this.fillSeats(now)
+    // (a private room's bots come only with its host's Start)
+    if (BOTS_ON && !this.priv && (this.phase === 'waiting' || this.phase === 'starting')) this.fillSeats(now)
     if (this.phase === 'starting') {
       const left = Math.ceil((this.phaseEnds - now) / 1000)
       if (left !== this.lastSecond && left <= 5 && left > 0) {
@@ -1224,8 +1360,9 @@ export class BedWarsMatch implements RoomGame {
         this.repair()
       }
     } else if (this.phase === 'ended' && now >= this.phaseEnds) {
-      // everyone back to the lobby (their browsers leave this room); whoever stays waits for the next match
-      this.sendAll({ k: 'lobby' })
+      // everyone back to the lobby (their browsers leave this room); whoever stays waits for the next match.
+      // A private room keeps its players: they wait for the host to start the next one
+      if (!this.priv) this.sendAll({ k: 'lobby' })
       this.reset()
     }
     if ((this.stateTimer += dt) >= STATE_EVERY && (this.phase !== 'waiting' || this.fillAt)) this.sendStateAll()
@@ -1299,7 +1436,7 @@ export class BedWarsMatch implements RoomGame {
   /** what the generators make: iron and gold on the playing islands, diamonds and jade for anyone */
   private generators(dt: number) {
     dt *= GEN_RATE
-    for (const t of TEAMS) {
+    for (const t of this.teams) {
       const i = t.id - 1
       if (!this.used[i] || this.gone[i]) continue
       const at = teamGen(t)
@@ -1320,7 +1457,7 @@ export class BedWarsMatch implements RoomGame {
       }
     }
     const dEvery = this.diamondEvery()
-    DIAMOND_GENS.forEach((g, i) => {
+    bwDiamondGens(this.host.layout()).forEach((g, i) => {
       if ((this.diamondT[i] += dt) >= dEvery) {
         this.diamondT[i] = 0
         this.pile(g, 'diamond', DIAMOND_MAX)
@@ -1363,7 +1500,7 @@ export class BedWarsMatch implements RoomGame {
         this.feed('Jade generators are now level 2', '#4cd964')
       } else if (e.id === 'beds') {
         this.sendAll({ k: 'title', t: 'BEDS BREAK!', s: 'Every death is final now', c: '#ff5a5a', ms: 3000 })
-        for (const team of TEAMS) if (this.beds[team.id - 1]) this.destroyBed(team.id, null)
+        for (const team of this.teams) if (this.beds[team.id - 1]) this.destroyBed(team.id, null)
       } else if (e.id === 'end') this.timeUp()
       this.sendStateAll()
     }
@@ -1385,7 +1522,7 @@ export class BedWarsMatch implements RoomGame {
             fixed = true
           }
       if (this.playing(id)) {
-        const t = teamDef(m.team)
+        const t = this.islandOf(m.team)
         const p = this.host.player(id)
         const home = !!t && !!p && Math.abs(p.x - t.cx) <= HOME_REACH && Math.abs(p.z - t.cz) <= HOME_REACH && p.y - EYE_HEIGHT > BW_Y - 4
         if (this.enchantFor(inv, m.team)) fixed = true
@@ -1400,7 +1537,7 @@ export class BedWarsMatch implements RoomGame {
 
   /** an alarm trap goes off at the first enemy on its team's island: they are slowed and the team is warned */
   private traps() {
-    for (const t of TEAMS) {
+    for (const t of this.teams) {
       const i = t.id - 1
       const u = this.ups[i]
       if (!u.trap || !this.used[i] || this.gone[i]) continue

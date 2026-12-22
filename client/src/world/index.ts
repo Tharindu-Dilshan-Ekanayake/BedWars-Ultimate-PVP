@@ -18,8 +18,9 @@ import { B, SOLID, isBed } from '../../../server/src/sim/blocks.ts'
 import { FOOD } from '../../../server/src/sim/items.ts'
 import { ITEM_REGISTRY } from '../../../server/src/sim/content/index.ts'
 import { GEN_BEDWARS, GEN_LOBBY } from '../../../server/src/sim/gens.ts'
-import { bwBedTeam, bwMayPlace, bwPlaced } from '../../../server/src/sim/bedwars.ts'
+import { bwBedTeam, bwLayout, bwMayPlace, bwPlaced } from '../../../server/src/sim/bedwars.ts'
 import NameTags from '../network/nameTags'
+import IslandSigns from './islandSigns'
 import LocalEffects from '../effects'
 import SignText from '../voxel/signText'
 import { packSign, unpackSign } from '../../../server/src/sim/signs.ts'
@@ -54,8 +55,8 @@ export default class GameWorld {
     network.onChunkEdits = buf => terrain.receiveEdits(buf)
     // BedWars: only blocks players put down break (and the other teams' beds); blocks go in the build area.
     // The lobby: nothing breaks, nothing is built
-    control.mayBreakAt = (x, y, z, id) => (this.bedwars ? this.bwInPlay && (isBed(id) ? bwBedTeam(x, y, z) !== this.bwTeam : bwPlaced(x, y, z)) : !this.lobby)
-    control.mayPlaceAt = (x, y, z) => (this.bedwars ? this.bwInPlay && bwMayPlace(x, y, z) : !this.lobby)
+    control.mayBreakAt = (x, y, z, id) => (this.bedwars ? this.bwInPlay && (isBed(id) ? bwBedTeam(x, y, z, terrain.genLayout) !== this.bwTeam : bwPlaced(x, y, z, terrain.genMap, terrain.genLayout)) : !this.lobby)
+    control.mayPlaceAt = (x, y, z) => (this.bedwars ? this.bwInPlay && bwMayPlace(x, y, z, terrain.genLayout) : !this.lobby)
     // BedWars: the shop stand opens the shop; a bed is not for sleeping
     control.onUseBlock = (_x, _y, _z, id) => {
       if (!this.bedwars) return false
@@ -65,10 +66,10 @@ export default class GameWorld {
     // reconnected (maybe to another room), edits may have changed meanwhile. The same world: the land stays
     // on screen and only what changed comes in (resync); restarting the land here left the player standing
     // in an empty sky for seconds after every drop. Another world: streamed from the start
-    network.onReattach = (seed, gen) => {
+    network.onReattach = (seed, gen, map, layout) => {
       if (!terrain.active) return
-      if (seed === terrain.seed && gen === terrain.genVersion) terrain.resync()
-      else terrain.newWorld(seed, [], true, gen)
+      if (seed === terrain.seed && gen === terrain.genVersion && map === terrain.genMap && layout === terrain.genLayout) terrain.resync()
+      else terrain.newWorld(seed, [], true, gen, map, layout)
     }
     network.onHurt = (amount, x, z, kb) => this.hitLocal(amount, x, z, kb)
     // (BedWars' blast orbs and TNT; the pooled flights of the entity renderer)
@@ -167,6 +168,8 @@ export default class GameWorld {
   /** BedWars: the player's team (0 none) and whether they play the match now (not waiting, dead or watching); ui/bedwars sets them */
   bwTeam = 0
   bwInPlay = false
+  /** BedWars: watching (out of the match, or came in while it ran): unseen by the others (the server's ghosts) and by themselves (no hand) */
+  bwWatching = false
   /** BedWars: the shop stand was right-clicked */
   onShop: (() => void) | null = null
   private solidAt = (x: number, y: number, z: number) => SOLID[this.terrain.getBlock(x, y, z)] === 1
@@ -220,9 +223,11 @@ export default class GameWorld {
   /** the local player was hit from (x, z): damage (after armour), knockback, the sound */
   private hitLocal(amount: number, x: number, z: number, kb = 1) {
     const c = this.control
+    // the lift: a push of 2 or more is a blast's (the knockback stick's is 1.9), and throws higher (the fireball jump)
+    const lift = 5.5 * Math.min(kb, kb >= 2 ? 2.6 : 1.8)
     // (a blast orb throws without harm too: its thrower's jump)
     if (amount <= 0 && kb !== 1 && !c.survival.dead) {
-      c.knockback(x, z, 6 * kb, 5.5 * Math.min(kb, 1.8))
+      c.knockback(x, z, 6 * kb, lift)
       return
     }
     if (amount <= 0 || c.survival.dead) return
@@ -231,7 +236,7 @@ export default class GameWorld {
     // the survival cooldown may have swallowed it: no knockback then (a stronger push always lands)
     if (c.survival.health < before || kb > 1) {
       if (c.survival.health < before) c.audio.playEffect('hurt')
-      c.knockback(x, z, 6 * kb, 5.5 * Math.min(kb, 1.8))
+      c.knockback(x, z, 6 * kb, lift)
     }
   }
 
@@ -239,7 +244,7 @@ export default class GameWorld {
   private bwTags: NameTags | null = null
   /**
    * Labels floating in the world, all in one draw call: BedWars' over the generators (their level and
-   * clock), the lobby's over its portals. Written only when a label changes (once a second at most),
+   * clock; the lobby has boards on its portals instead: ui/lobby.ts). Written only when a label changes (once a second at most),
    * nothing per frame. Freed with freeLabels().
    */
   bwLabels() {
@@ -270,10 +275,20 @@ export default class GameWorld {
       }
     }
   }
-  /** out of the room: the labels' atlas and mesh go */
+  private bwSigns: IslandSigns | null = null
+  /** BedWars: the boards over every island's shop and chest for a map of `layout` islands (made again only when it changes) */
+  showSigns(layout: number) {
+    const l = bwLayout(layout)
+    if (this.bwSigns?.layout === l) return
+    this.bwSigns?.dispose()
+    this.bwSigns = new IslandSigns(this.scene, l)
+  }
+  /** out of the room: the labels' and the boards' atlases and meshes go */
   freeLabels() {
     this.bwTags?.dispose()
     this.bwTags = null
+    this.bwSigns?.dispose()
+    this.bwSigns = null
   }
 
   /** apply now, send with a sequence number, replay until acknowledged */

@@ -1,4 +1,4 @@
-# Build A Fort game server for Boxity Legion hosting (game id: build-a-fort).
+# Bed Battles game server for Boxity Legion hosting (game id: bed-battles).
 #
 #   - listens on $PORT (Legion injects it; 2567 when run by hand)
 #   - GET /health answers 200 at once (the readiness / liveness probes)
@@ -6,8 +6,8 @@
 #   - SIGTERM (a deploy or scale-down): Colyseus disconnects every player, then the process exits;
 #     browsers resolve again and join a match on the new pod (nothing is stored: matches are made new)
 #
-# Build from this folder:  docker build -t build-a-fort-server ./server
-# Run by hand:              docker run -p 2567:2567 build-a-fort-server
+# Build from this folder:  docker build -t bed-battles-server ./server
+# Run by hand:              docker run -p 2567:2567 bed-battles-server
 
 FROM node:24-alpine AS build
 WORKDIR /app

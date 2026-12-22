@@ -34,7 +34,7 @@ export const PlayerState = schema(
     act: t.uint8(),
     // counts the player's arm swings (a hit, a placed block, a use): others swing once per step
     swing: t.uint8(),
-    // BedWars: the player's team (sim/bedwars.ts TEAMS: 1 red, 2 blue, 3 green, 4 yellow; 0 none)
+    // BedWars: the player's team (sim/bedwars.ts TEAM_LOOKS: 1 red, 2 blue, 3 green, 4 yellow, 5 aqua, 6 pink, 7 orange, 8 purple; 0 none)
     team: t.uint8()
   },
   'PlayerState'
@@ -59,6 +59,10 @@ export const WorldState = schema(
     seed: t.float64(),
     // world generation version (GEN_BEDWARS: the BedWars map; sim/gens.ts)
     gen: t.uint8(),
+    // the BedWars map (sim/bedwars.ts BW_MAPS: a new one for every match)
+    map: t.uint8(),
+    // its layout: 4 or 8 team islands (sim/bedwars.ts BwLayout: the match type's teams)
+    layout: t.uint8(),
     // world time in seconds (day / night)
     time: t.float64(),
 

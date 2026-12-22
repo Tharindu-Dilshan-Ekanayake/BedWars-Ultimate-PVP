@@ -17,6 +17,7 @@ export type Action =
   | 'inventory'
   | 'chat'
   | 'fullscreen'
+  | 'room'
   | 'hotbar1'
   | 'hotbar2'
   | 'hotbar3'
@@ -42,6 +43,8 @@ export const ACTIONS: ActionInfo[] = [
   { id: 'inventory', name: 'Inventory', group: 'Game', def: 'KeyE' },
   { id: 'chat', name: 'Chat (multiplayer)', group: 'Game', def: 'KeyT' },
   { id: 'fullscreen', name: 'Full Screen', group: 'Game', def: 'KeyF' },
+  // a private room's panel: its code and PIN, the host's settings and Start (ui/bedwars)
+  { id: 'room', name: 'Private Room Panel', group: 'Game', def: 'KeyR' },
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ id: `hotbar${n}` as Action, name: `Hotbar Slot ${n}`, group: 'Hotbar' as const, def: `Digit${n}` }))
 ]
 

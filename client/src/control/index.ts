@@ -923,6 +923,17 @@ export default class Control {
    * drawn, so the player waits where they are (looking round only), nothing moves or mines.
    */
   held = false
+  /**
+   * A drop into the place from `dropHeight` blocks over it, once the entering screen is gone (BedWars' waiting
+   * room: players come in falling from the sky, seen by everyone there). Its landing hurts nothing: onSoftLand
+   */
+  private dropHeight = 0
+  private softFall = false
+  onDropStart: (() => void) | null = null
+  onSoftLand: ((x: number, y: number, z: number) => void) | null = null
+  dropIn(height: number) {
+    this.dropHeight = height
+  }
   /** a jump far from where the player was (a respawn, a warp pearl): the land there may not be drawn yet */
   onFar: ((x: number, z: number) => void) | null = null
 
@@ -930,6 +941,8 @@ export default class Control {
     this.spawnWait = true
     performance.clearMarks('mb:enter')
     performance.mark('mb:enter')
+    this.dropHeight = 0
+    this.softFall = false
     this.teleport(x, y, z)
     this.survival.respawn()
     this.air = AIR_MAX
@@ -1158,7 +1171,10 @@ export default class Control {
       this.fallStart = b.y
       this.wasAirborne = false
     } else if (b.onGround) {
-      if (this.wasAirborne) {
+      if (this.wasAirborne && this.softFall) {
+        this.softFall = false
+        this.onSoftLand?.(b.x, b.y, b.z)
+      } else if (this.wasAirborne) {
         // (an event's gravity: a fall lands as softly as one from that much lower; its fall damage: a share of the harm)
         this.survival.fall((this.fallStart - b.y) * this.rules.gravity, protectionFactor(this.inventory.equip, 'fall') * this.rules.fallDamage)
       }
@@ -1174,6 +1190,12 @@ export default class Control {
     if (this.voidKillY !== null && b.y < this.voidKillY && !this.survival.dead && this.player.mode !== Mode.flying) this.survival.damage(1000)
     // the lobby: a fall off the island lands back on the plaza
     else if (this.voidBackY !== null && b.y < this.voidBackY && this.voidSpot) this.teleport(this.voidSpot.x, this.voidSpot.y, this.voidSpot.z)
+    // dead (BedWars: fell off, or knocked off while dying): the body falls once and waits down there for the
+    // respawn, never back up into the sky to fall again (the match brings them back: control.respawn)
+    else if (b.y < -64 && this.survival.dead) {
+      b.y = -64
+      b.vx = b.vy = b.vz = 0
+    }
     // the void: back up into the sky above (BedWars: over the middle, to watch)
     else if (b.y < -64) {
       this.survival.damage(4)
@@ -1283,6 +1305,13 @@ export default class Control {
     }
     // the land round the player still being drawn behind the world-entering screen: wait on the block
     if (this.held) return
+    if (this.dropHeight > 0) {
+      const b = this.body
+      this.teleport(b.x, b.y + this.dropHeight, b.z)
+      this.dropHeight = 0
+      this.softFall = true
+      this.onDropStart?.()
+    }
 
     for (let i = 0; i < steps; i++) {
       this.unstick()

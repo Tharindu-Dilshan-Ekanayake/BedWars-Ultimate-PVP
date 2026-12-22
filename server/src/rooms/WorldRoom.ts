@@ -10,9 +10,22 @@ import { sanitizeEquipped, sanitizeProportions } from '../bloxity/equipped.ts'
 import { VoxelWorld, packChunkSet } from '../sim/voxel.ts'
 import { GameSession } from '../sim/session.ts'
 import { GEN_BEDWARS, GEN_LOBBY, findWorldSpawn, generateChunk } from '../sim/worldgen.ts'
-import { BW_VIEW, teamDef } from '../sim/bedwars.ts'
+import { BW_VIEW, bwLayout, bwMapName, bwRandomMap, teamDef } from '../sim/bedwars.ts'
 import { LOBBY_VIEW } from '../sim/lobby.ts'
-import { LOBBY_SEATS, MODES, ROOM_CODE_CHARS, ROOM_CODE_LEN, cleanRoomCode, modeById } from '../sim/modes.ts'
+import {
+  LOBBY_SEATS,
+  MODES,
+  PIN_LEN,
+  PIN_NEEDED,
+  PIN_WRONG,
+  ROOM_CODE_CHARS,
+  ROOM_CODE_LEN,
+  cleanPin,
+  cleanRoomCode,
+  modeById,
+  privateMode,
+  type ModeDef
+} from '../sim/modes.ts'
 import { isBed } from '../sim/blocks.ts'
 import { BedWarsMatch, type BwHost } from './bedwars.ts'
 import { BotCrew } from './bots.ts'
@@ -52,6 +65,10 @@ const CHUNK_RATE = 300
 const CHUNK_BURST = 1200
 /** find_room (the lobby menu's Join): a few lookups at once, then one a second (each asks the matchmaker) */
 const FIND_BURST = 5
+/** a private room takes this many wrong PINs a minute, then no PIN at all until the minute is over (guessing) */
+const PIN_TRIES = 20
+/** a private room's name on Boxity's Open Rooms (the lock: joining asks for its PIN) */
+const privateName = (mode: ModeDef) => `🔒 Bed Battles ${mode.name}`
 // Boxity emote catalogue ids are 24-char hex strings
 const EMOTE_ID_RE = /^[a-f0-9]{24}$/i
 // simulation step (ms)
@@ -88,8 +105,13 @@ type ChestOpenMessage = { key?: unknown }
 
 /** the room kind's own options (server/src/index.ts; they win over anything a client sends) */
 export type CreateOptions = {
-  /** 'lobby', or a match type's id (sim/modes.ts) */
+  /** 'lobby', a match type's id, or 'private' (sim/modes.ts) */
   mode?: string
+  /** from the browser that makes a private room: the team size and teams (4 or 8), bots at the start, and its PIN (the maker's own join carries it) */
+  team?: unknown
+  teams?: unknown
+  bots?: unknown
+  pin?: unknown
 }
 
 /** What the client may send when joining. Nothing here is trusted as an identity. */
@@ -102,6 +124,8 @@ export type JoinOptions = {
   guestKey?: string
   equipped?: unknown
   proportions?: unknown
+  /** a private room's PIN (sim/modes.ts cleanPin) */
+  pin?: unknown
 }
 
 /** server-side state of one connected player */
@@ -216,8 +240,19 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
     return (p?.displayName || p?.username || '').trim() || 'Player'
   }
   private viewTick = 0
-  /** the room's listing (Boxity's Open Rooms leaves out a private one: server/src/legion-room-reporter.ts) */
-  private listingMeta = { worldId: '', publicName: 'BedWars', online: 0, maxOnline: LOBBY_SEATS }
+  /**
+   * The room's listing (Boxity's Open Rooms: server/src/legion-room-reporter.ts): its kind ('lobby', a match
+   * type, 'private'), whether a match runs, whether joining needs a PIN (never the PIN itself: this goes to
+   * Boxity), and a private room's team size
+   */
+  private listingMeta = { worldId: '', publicName: 'Bed Battles', online: 0, maxOnline: LOBBY_SEATS, mode: '', started: false, pin: false, team: 0, teams: 0, map: '' }
+  /** a private room's PIN ('' in any other room); the identities that came in with it (they come back without) */
+  private pin = ''
+  private admitted = new Set<string>()
+  /** someone came in already (the room's maker is the first: it carries the PIN it made the room with) */
+  private hostSeen = false
+  /** wrong PINs this minute, and when the minute started (ms) */
+  private pinFails = { at: 0, n: 0 }
   private emptyTimer: { clear(): void } | null = null
   /** Boxity events: stops following the knobs (onDispose) */
   private stopKnobs: (() => void) | null = null
@@ -404,6 +439,16 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
       this.game.buy(client.sessionId, msg.i)
       const pd = this.players.get(client.sessionId)
       if (pd) this.flushInventory(client, pd)
+    },
+
+    // a private room's host: Start, and the match type (team size, teams), the bots or the map while it waits (anyone else: nothing)
+    bw_start: (client: Client) => {
+      this.active(client)
+      this.game.hostStart(client.sessionId)
+    },
+    bw_priv: (client: Client, msg: { team?: unknown; teams?: unknown; bots?: unknown; map?: unknown }) => {
+      this.active(client)
+      if (msg && typeof msg === 'object') this.game.hostSettings(client.sessionId, msg.team, msg.bots, msg.map, msg.teams)
     },
 
     // a team upgrade (u: its id in UPGRADES; diamonds, at the team's shop)
@@ -600,7 +645,7 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
 
     // the lobby menu's Join: is there a room with this code on this server? (its kind, and whether a match
     // runs there: joining one then watches it). Another server's rooms: the browser asks Boxity's directory
-    find_room: async (client: Client, msg: { code?: unknown }) => {
+    find_room: async (client: Client, msg: { code?: unknown; pin?: unknown }) => {
       const code = cleanRoomCode(msg?.code)
       const pd = this.players.get(client.sessionId)
       if (!pd) return
@@ -612,13 +657,16 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
         return
       }
       pd.findTokens--
-      let found: { name: string; clients: number; maxClients: number; private: boolean } | null = null
+      let found: { name: string; clients: number; maxClients: number; private: boolean; pin: boolean; pinOk?: boolean } | null = null
       if (code)
         try {
           const [r] = await matchMaker.query({ roomId: code })
-          if (r) found = { name: r.name, clients: r.clients, maxClients: r.maxClients, private: !!r.private }
+          if (r) found = { name: r.name, clients: r.clients, maxClients: r.maxClients, private: !!r.private, pin: !!(r.metadata as { pin?: unknown } | undefined)?.pin }
+          // a private room and a PIN typed: is it right? (the room counts the wrong ones: guessing stops there)
+          const pin = cleanPin(msg?.pin)
+          if (found?.pin && pin) found.pinOk = !!(await matchMaker.remoteRoomCall(code, 'pinOk', [pin]))
         } catch {
-          // (no answer: not found)
+          // (no answer: not found, or the PIN not known)
         }
       client.send('room_found', { code, ok: !!found && found.clients < found.maxClients, ...(found ?? {}) })
     },
@@ -649,19 +697,36 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
     }
     // the lobby, or a match of one type (Doubles if the kind named none)
     const lobby = options?.mode === 'lobby'
-    const mode = modeById(options?.mode) ?? MODES[1]
+    const priv = options?.mode === 'private'
+    const mode = priv ? privateMode(options?.team, options?.teams) : (modeById(options?.mode) ?? MODES[1])
+    if (priv) {
+      // a private room: never matchmade (only joined by its code and PIN); the PIN its maker chose, or one made here
+      this.pin = cleanPin(options?.pin)
+      while (this.pin.length < PIN_LEN) this.pin += String(Math.floor(Math.random() * 10))
+      await this.setPrivate(true)
+    }
     const gen = lobby ? GEN_LOBBY : GEN_BEDWARS
     this.worldId = `${lobby ? 'LOBBY' : 'BW'}-${this.roomId}`
     this.seats = this.maxClients = lobby ? LOBBY_SEATS : mode.seats
     this.view = lobby ? LOBBY_VIEW : BW_VIEW
     this.chunkReach = Math.ceil(this.view / CHUNK)
-    this.listingMeta.publicName = lobby ? 'BedWars Lobby' : `BedWars ${mode.name}`
+    this.listingMeta.publicName = lobby ? 'Bed Battles Lobby' : priv ? privateName(mode) : `Bed Battles ${mode.name}`
     this.listingMeta.maxOnline = this.seats
+    this.listingMeta.mode = lobby ? 'lobby' : mode.id
+    this.listingMeta.pin = priv
+    this.listingMeta.team = lobby ? 0 : mode.team
+    this.listingMeta.teams = lobby ? 0 : mode.teams
     // (the world is the same in every room: the seed only feeds the sim's dice)
     const seed = Math.random()
     this.state.seed = seed
     this.state.gen = gen
-    this.world = new VoxelWorld(seed, { generate: generateChunk, maxChunks: 1024, gen: { version: gen } })
+    // the BedWars map: one at random (a new one for every match: BedWarsMatch.reset), its islands the type's teams
+    const map = lobby ? 0 : bwRandomMap()
+    const layout = lobby ? 4 : mode.teams
+    this.state.map = map
+    this.state.layout = layout
+    if (!lobby) this.listingMeta.map = bwMapName(map)
+    this.world = new VoxelWorld(seed, { generate: generateChunk, maxChunks: 1024, gen: { version: gen, map, layout } })
     this.spawn = findWorldSpawn(seed, gen)
 
     this.session = new GameSession(
@@ -712,7 +777,7 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
       playerId => this.players.get(playerId)?.inv ?? null
     )
     // the match (or the lobby) runs here; teammates leave each other alone
-    const match = lobby ? null : new BedWarsMatch(this.bwHost(), mode)
+    const match = lobby ? null : new BedWarsMatch(this.bwHost(), mode, priv ? { code: this.roomId, pin: this.pin, bots: options?.bots === true, map: -1 } : null)
     const game: RoomGame = match ?? new LobbyGame(this.lobbyHost())
     this.game = game
     if (match)
@@ -744,6 +809,20 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
     this.setSimulationInterval(dt => this.tickSim(dt), SIM_STEP)
     this.clock.setInterval(() => this.checkAfk(), Math.min(15_000, AFK_MS / 4))
     console.log(`[world] room ${this.roomId} opened ${this.worldId}`)
+  }
+
+  /**
+   * Is `given` this private room's PIN? (true in any other room.) Also asked from another room's find_room
+   * (the lobby menu's Join: matchMaker.remoteRoomCall), so a wrong PIN is told before the lobby is left.
+   * Past PIN_TRIES wrong ones in a minute, no PIN is right until the minute is over.
+   */
+  pinOk(given: unknown) {
+    if (!this.pin) return true
+    const now = Date.now()
+    if (now - this.pinFails.at > 60_000) this.pinFails = { at: now, n: 0 }
+    if (cleanPin(given) === this.pin && this.pinFails.n < PIN_TRIES) return true
+    this.pinFails.n++
+    return false
   }
 
   /** where player `id` comes back */
@@ -836,8 +915,31 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
         if (pd) pd.lastHit = null
       },
       // (private while a match runs: matchmaking passes it by, a dropped player still comes back by its id;
-      // a full room is locked by Colyseus itself and opens again as players leave)
-      lock: on => void this.setPrivate(on),
+      // a full room is locked by Colyseus itself and opens again as players leave). A private room stays
+      // private. Boxity's list shows the match running either way
+      lock: on => {
+        this.listingMeta.started = on
+        void this.setMetadata({ ...this.listingMeta })
+        if (!this.pin) void this.setPrivate(on)
+      },
+      retitle: mode => {
+        this.listingMeta.publicName = privateName(mode)
+        this.listingMeta.team = mode.team
+        this.listingMeta.teams = mode.teams
+        void this.setMetadata({ ...this.listingMeta })
+      },
+      // another map or layout: made new from the start (every edit gone), and the room's listing says which
+      map: () => this.world.gen.map ?? 0,
+      layout: () => bwLayout(this.world.gen.layout),
+      setMap: (map, layout) => {
+        this.world.gen.map = map
+        this.world.gen.layout = layout
+        this.world.clearEdits()
+        this.state.map = map
+        this.state.layout = layout
+        this.listingMeta.map = bwMapName(map)
+        void this.setMetadata({ ...this.listingMeta })
+      },
       blast: (id, amount, x, z, knock, by) => this.session.blastPlayer(id, amount, x, z, knock, by),
       broadcast: (type, msg) => this.broadcast(type, msg),
       addBots: n => this.addBots(n),
@@ -975,6 +1077,14 @@ export class WorldRoom extends Room<{ state: WorldState; auth: VerifiedPlayer }>
     if (auth.guest) auth.playerId = `guest_${client.sessionId}`
     // the guest this browser keeps: a reconnect finds its place again
     const key = auth.accountId ? `legion_${auth.accountId}` : deviceGuestKey(options?.guestKey)
+
+    // a private room: its PIN (its maker, and anyone who came in with it before, come in without)
+    if (this.pin && this.hostSeen && !(key && this.admitted.has(key))) {
+      if (!cleanPin(options?.pin)) throw new Error(PIN_NEEDED)
+      if (!this.pinOk(options?.pin)) throw new Error(PIN_WRONG)
+    }
+    this.hostSeen = true
+    if (this.pin && key) this.admitted.add(key)
 
     // the same player joined again (second tab, reconnect): take over its live state (the old session is
     // closed; their place in the match goes with them)

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { uploadFirst } from '../utils'
+import { uploadFirst, whenPixelFont } from '../utils'
 
 /**
  * Other players' names over their heads, all in ONE draw call: the names are drawn once into a
@@ -81,7 +81,7 @@ export default class NameTags {
     scene.add(this.mesh)
     for (let i = this.max - 1; i >= 0; i--) this.free.push(i)
     // the game font may still be loading: draw the names again once it is in
-    void document.fonts?.ready.then(() => this.redrawAll())
+    whenPixelFont(() => this.redrawAll())
   }
 
   private canvas = document.createElement('canvas')

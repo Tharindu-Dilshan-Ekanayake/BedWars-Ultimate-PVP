@@ -7,13 +7,15 @@
  *   npm run perftest             (needs Chrome or Edge; CHROME_PATH chooses one)
  *   npm run perftest -- --only phone
  *
- * The page opens in the lobby by itself, as the game does: the lobby is measured (its island, the four
+ * The page opens in the lobby by itself, as the game does: the lobby is measured (its island, the six
  * portals' veils and names), then the player walks into the Doubles portal and the page joins a match (the
  * portal's way in, end to end); alone, the match waits (no bots: BW_BOTS=0). Views: the lobby; the glass waiting room;
  * the whole map from above (four islands, the diamond islands, the middle) as made; a team's island looking
  * across; a late match (bridges to the middle and between islands, every bed under three layers of blocks,
  * pop-up towers, sky bases and scattered wool) from above by day and from an island at night; a 20 x 20
- * patch of wool changed every half second (a remesh every time, far more than 8 players do). The builds are
+ * patch of wool changed every half second (a remesh every time, far more than 8 players do). Then the same on
+ * the eight-island layout (Solo 8, Doubles 8: the world made new with it, as a room switching to it does): from
+ * above as made, on an island, and a late match of eight teams from above. The builds are
  * put into the browser's copy of the world only: the test measures drawing, the server's side is the load
  * test's. In each view the terrain settles, then the camera turns slowly for 3 s while frames, draw calls and
  * triangles are counted, with the main thread's busy time per frame (Chrome's TaskDuration: script, style,
@@ -162,7 +164,7 @@ for (const d of devices) {
       log(`  ${name}: ${m.fps} fps (95 %: ${m.p95}), ${m.calls} calls, ${Math.round(m.tris / 1000)}k tris, ${m.work} ms work a frame, longest task ${m.longest || '< 50'} ms, view ${radius} chunks ${ok ? '' : '<- over budget'}`)
     }
     const play = js => page.eval(`(() => { ${js}; return 0 })()`)
-    // 0. the lobby from its plaza: the island, the four portals (veils, names, signs)
+    // 0. the lobby from its plaza: the island, the six portals (veils, names, signs)
     await play(`const s = LB.LOBBY_SPAWN; G.control.teleport(s.x, s.y, s.z); G.control.camera.rotation.set(-0.1, 0, 0, 'YXZ')`)
     await measure('the lobby')
     // into the Doubles portal: the page leaves the lobby for a Doubles match (the mouse kept, no click)
@@ -180,8 +182,9 @@ for (const d of devices) {
       G.control.setFlying(true)
       // the generators' labels as in a match (ui/bedwars: one atlas, one draw call)
       const L = G.world.bwLabels()
-      BW.DIAMOND_GENS.forEach((g, i) => L.set(i, 'Diamond II · 12s', '#5ee8e8', g.x, g.y + 2.4, g.z))
-      BW.JADE_GENS.forEach((g, i) => L.set(BW.DIAMOND_GENS.length + i, 'Jade I · 30s', '#4cd964', g.x, g.y + 2.4, g.z))
+      window.__labels = L
+      BW.bwDiamondGens(4).forEach((g, i) => L.set(i, 'Diamond II · 12s', '#5ee8e8', g.x, g.y + 2.4, g.z))
+      BW.JADE_GENS.forEach((g, i) => L.set(4 + i, 'Jade I · 30s', '#4cd964', g.x, g.y + 2.4, g.z))
       return 0
     })()`)
     // 1. the glass waiting room (where every match starts)
@@ -191,20 +194,20 @@ for (const d of devices) {
     await play(`G.control.teleport(0.5, BW.BW_Y + 45, 56.5); G.control.camera.rotation.set(-0.6, 0, 0, 'YXZ')`)
     await measure('the whole map from above')
     // 3. a team's island, looking across to the middle
-    await play(`const t = BW.TEAMS[0], s = BW.teamSpawn(t); G.control.teleport(s.x, s.y + 2, s.z); G.control.camera.rotation.set(-0.1, BW.teamYaw(t), 0, 'YXZ')`)
+    await play(`const t = BW.bwTeams(4)[0], s = BW.teamSpawn(t); G.control.teleport(s.x, s.y + 2, s.z); G.control.camera.rotation.set(-0.1, BW.teamYaw(t), 0, 'YXZ')`)
     await measure('on an island')
     // 4. a late match: what 8 players build in a long game, into the browser's world copy (only where the map
-    // has no block: the islands stay as made)
-    await play(`const T = G.terrain, Y = BW.BW_Y, air = (x, y, z) => T.getBlock(x, y, z) === 0
+    // has no block: the islands stay as made); on the eight-island layout, what 16 players build (lateMatch(8))
+    const lateMatch = L => `const T = G.terrain, Y = BW.BW_Y, air = (x, y, z) => T.getBlock(x, y, z) === 0, TEAMS = BW.bwTeams(${L}), DG = BW.bwDiamondGens(${L})
       window.__built = 0
-      const put = (x, y, z, id) => { if (BW.bwMayPlace(x, y, z) && air(x, y, z)) { T.setBlock(x, y, z, id); window.__built++ } }
-      const wool = BW.TEAMS.map(t => ID(t.dye + '_wool')), glass = BW.TEAMS.map(t => ID(t.dye + '_stained_glass')), clay = BW.TEAMS.map(t => ID(t.dye + '_terracotta'))
+      const put = (x, y, z, id) => { if (BW.bwMayPlace(x, y, z, ${L}) && air(x, y, z)) { T.setBlock(x, y, z, id); window.__built++ } }
+      const wool = TEAMS.map(t => ID(t.dye + '_wool')), glass = TEAMS.map(t => ID(t.dye + '_stained_glass')), clay = TEAMS.map(t => ID(t.dye + '_terracotta'))
       // a 2-wide bridge from (x0, z0) to (x1, z1) at the map's floor
       const bridge = (x0, z0, x1, z1, id) => { const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0)); for (let i = 0; i <= n; i++) { const x = Math.round(x0 + (x1 - x0) * i / n), z = Math.round(z0 + (z1 - z0) * i / n); put(x, Y, z, id); put(x + 1, Y, z, id); put(x, Y, z + 1, id) } }
-      BW.TEAMS.forEach((t, k) => {
+      TEAMS.forEach((t, k) => {
         // to the middle, and to the two diamond islands beside it
         bridge(t.cx, t.cz, 0, 0, wool[k])
-        for (const g of BW.DIAMOND_GENS) if (Math.hypot(g.x - t.cx, g.z - t.cz) < 45) bridge(t.cx, t.cz, Math.floor(g.x), Math.floor(g.z), wool[k])
+        for (const g of DG) if (Math.hypot(g.x - t.cx, g.z - t.cz) < 45) bridge(t.cx, t.cz, Math.floor(g.x), Math.floor(g.z), wool[k])
         // the bed under three layers: wool, planks or clay, then glass or obsidian
         const bed = BW.teamBed(t), cells = [bed.foot, bed.head], layers = [wool[k], wool[k], k % 2 ? B.oak_planks : clay[k], k % 2 ? glass[k] : B.obsidian, B.obsidian]
         for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
@@ -223,16 +226,17 @@ for (const d of devices) {
         for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) put(sx + dx, Y + 18, sz + dz, B.oak_planks)
       })
       // the diamond islands joined in a ring
-      const D = BW.DIAMOND_GENS.map(g => [Math.floor(g.x), Math.floor(g.z)])
+      const D = DG.map(g => [Math.floor(g.x), Math.floor(g.z)])
       bridge(D[0][0], D[0][1], D[1][0], D[1][1], wool[0]); bridge(D[1][0], D[1][1], D[3][0], D[3][1], wool[1]); bridge(D[3][0], D[3][1], D[2][0], D[2][1], wool[2]); bridge(D[2][0], D[2][1], D[0][0], D[0][1], wool[3])
       // scattered wool round the middle (fights: blocks put to climb, to block, to cross)
-      for (let i = 0; i < 600; i++) { const a = i * 2.39996, r = 4 + (i % 37); put(Math.round(Math.cos(a) * r), Y + 1 + (i % 5), Math.round(Math.sin(a) * r), wool[i % 4]) }`)
+      for (let i = 0; i < 600; i++) { const a = i * 2.39996, r = 4 + (i % 37); put(Math.round(Math.cos(a) * r), Y + 1 + (i % 5), Math.round(Math.sin(a) * r), wool[i % TEAMS.length]) }`
+    await play(lateMatch(4))
     log(`  (${await page.eval('window.__built')} blocks put on the map)`)
     await sleep(3000)
     await play(`G.control.teleport(0.5, BW.BW_Y + 45, 56.5); G.control.camera.rotation.set(-0.6, 0, 0, 'YXZ')`)
     await measure('a late match from above (day)')
     // 5. the same from an island at night (a forced night: the sky and the lights)
-    await play(`G.eventKnobs.force({ timeOfDay: 'night' }); const t = BW.TEAMS[1], s = BW.teamSpawn(t); G.control.teleport(s.x, s.y + 3, s.z); G.control.camera.rotation.set(-0.15, BW.teamYaw(t), 0, 'YXZ')`)
+    await play(`G.eventKnobs.force({ timeOfDay: 'night' }); const t = BW.bwTeams(4)[1], s = BW.teamSpawn(t); G.control.teleport(s.x, s.y + 3, s.z); G.control.camera.rotation.set(-0.15, BW.teamYaw(t), 0, 'YXZ')`)
     await sleep(6000)
     await measure('a late match on an island (night)')
     await play(`G.eventKnobs.force(null)`)
@@ -240,12 +244,26 @@ for (const d of devices) {
     // 6. a 20 x 20 patch of wool over the void by the middle, all of it changed every half second (each change
     // remeshes the chunks under it, as the server's block changes would)
     const f = await page.eval(`({ x: 10, z: 8, y: BW.BW_Y + 4 })`)
-    await play(`const W = BW.TEAMS.map(t => ID(t.dye + '_wool'))
+    await play(`const W = BW.bwTeams(4).map(t => ID(t.dye + '_wool'))
       G.control.teleport(${f.x} + 10.5, ${f.y} + 5, ${f.z} + 30.5); G.control.camera.rotation.set(-0.35, 0, 0, 'YXZ')
       let k = 0
       window.__flip = setInterval(() => { k++; for (let x = 0; x < 20; x++) for (let z = 0; z < 20; z++) G.terrain.setBlock(${f.x} + x, ${f.y}, ${f.z} + z, (x + z + k) % 5 === 0 ? 0 : W[(x + k) % 4]) }, 500)`)
     await measure('400 wool blocks changed every 0.5 s')
     await play(`clearInterval(window.__flip)`)
+    // 7. the eight-island layout (Solo 8, Doubles 8): the world made new with it here, as when the room's
+    // type changes to one of them; its generators' labels where its diamond islands are
+    await play(`G.terrain.newWorld(G.terrain.seed, [], true, G.terrain.genVersion, G.terrain.genMap, 8)
+      BW.bwDiamondGens(8).forEach((g, i) => window.__labels.set(i, 'Diamond II · 12s', '#5ee8e8', g.x, g.y + 2.4, g.z))
+      G.control.teleport(0.5, BW.BW_Y + 45, 60.5); G.control.camera.rotation.set(-0.6, 0, 0, 'YXZ')`)
+    await sleep(4000)
+    await measure('eight islands from above')
+    await play(`const t = BW.bwTeams(8)[4], s = BW.teamSpawn(t); G.control.teleport(s.x, s.y + 2, s.z); G.control.camera.rotation.set(-0.1, BW.teamYaw(t), 0, 'YXZ')`)
+    await measure('eight islands: on an island')
+    await play(lateMatch(8))
+    log(`  (${await page.eval('window.__built')} blocks put on the eight-island map)`)
+    await sleep(3000)
+    await play(`G.control.teleport(0.5, BW.BW_Y + 45, 60.5); G.control.camera.rotation.set(-0.6, 0, 0, 'YXZ')`)
+    await measure('eight islands: a late match (day)')
   } finally {
     await page.close()
   }

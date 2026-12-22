@@ -11,7 +11,11 @@ export const LOAD_SKY =
 
 /** the game's name in blocks (#bw-logo; Pixelify Sans's B reads as a G that big) */
 export const LOAD_LOGO =
-  '<div class="ls-logo"><svg viewBox="0 0 42 8" role="img" aria-label="BedWars"><use href="#bw-logo" width="42" height="8"/></svg></div>'
+  '<div class="ls-logo"><svg viewBox="0 0 63 8" role="img" aria-label="Bed Battles"><use href="#bw-logo" width="63" height="8"/></svg></div>'
+
+/** a bed from the side (#bw-bed) in the svg's color; `flip`: its head on the right */
+export const bedArt = (cls: string, flip = false) =>
+  `<svg class="${cls}" viewBox="0 0 20 10" aria-hidden="true"><use href="#bw-bed" width="20" height="10"${flip ? ' transform="matrix(-1 0 0 1 20 0)"' : ''}/></svg>`
 
 const island = (cls: string, mirror: boolean) =>
   `<svg class="isl ${cls}" viewBox="0 0 16 16"><use href="#bw-isl" width="16" height="16"${mirror ? ' transform="matrix(-1 0 0 1 16 0)"' : ''}/></svg>`

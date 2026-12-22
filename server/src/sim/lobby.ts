@@ -1,11 +1,11 @@
 /**
  * The lobby (the user, 2026-12-17): where the game opens. A small round island floats over the void with
- * four portals round its plaza, one for each match type (sim/modes.ts); walking into one takes the player
+ * portals round its plaza, one for each match type (sim/modes.ts); walking into one takes the player
  * to a match of that type. A sign before each portal says how many are playing it and waiting for it
  * (the lobby room writes them: rooms/lobby.ts). Nothing here can be broken or built, and nobody is hurt.
  *
- *                         Solo (north)
- *                             |
+ *          Solo 8         Solo (north)        Doubles 8
+ *                    \        |        /
  *      4v4v4v4 (west) --- [plaza] --- Doubles (east)
  *                             |
  *                       3v3v3v3 (south)
@@ -53,20 +53,30 @@ export const LOBBY_SPAWN: Spot = { x: 0.5, y: LOBBY_Y + 1, z: 7.5 }
  * blocks in its mode's colour (the threshold, the glowing frame, the line of tiles to it)
  */
 export type Portal = { mode: number; cx: number; cz: number; fx: number; fz: number; rx: number; rz: number; frame: number; glow: number; tile: number; sign: Spot }
-/** each portal's way out from the plaza, in MODES' order: north, east, south, west */
-const WAYS: readonly [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]]
+/**
+ * each portal's middle cell and its way out from the plaza (unit, along x or z), in MODES' order: north, east,
+ * south, west; then the eight-team types (2026-12-22) either side of Solo, out past the plaza's north corners
+ */
+const SPOTS: readonly [number, number, number, number][] = [
+  [0, -PORTAL_DIST, 0, -1],
+  [PORTAL_DIST, 0, 1, 0],
+  [0, PORTAL_DIST, 0, 1],
+  [-PORTAL_DIST, 0, -1, 0],
+  [-8, -9, 0, -1],
+  [8, -9, 0, -1]
+]
 /** the dye of each portal's frame (the team colour its mode shows) */
-const DYES = ['red', 'blue', 'lime', 'yellow']
+const DYES = ['red', 'blue', 'lime', 'yellow', 'light_blue', 'orange']
 
 /** the portals, in MODES' order */
 export const PORTALS: readonly Portal[] = MODES.map((_, i) => {
-  const [fx, fz] = WAYS[i]
+  const [cx, cz, fx, fz] = SPOTS[i]
   const rx = -fz
   const rz = fx
   return {
     mode: i,
-    cx: fx * PORTAL_DIST,
-    cz: fz * PORTAL_DIST,
+    cx,
+    cz,
     fx,
     fz,
     rx,
@@ -75,7 +85,7 @@ export const PORTALS: readonly Portal[] = MODES.map((_, i) => {
     glow: blockId(`${DYES[i]}_glow_lamp`),
     tile: blockId(`${DYES[i]}_tiles`),
     // two blocks before the portal, beside the path (its writing turned to the plaza)
-    sign: { x: fx * (PORTAL_DIST - 2) + rx * 2, y: LOBBY_Y + 1, z: fz * (PORTAL_DIST - 2) + rz * 2 }
+    sign: { x: cx - fx * 2 + rx * 2, y: LOBBY_Y + 1, z: cz - fz * 2 + rz * 2 }
   }
 })
 /** the opening's height (blocks, from LOBBY_Y + 1) and half width */
@@ -146,7 +156,8 @@ const hash = (x: number, z: number, salt: number) => {
 
 /**
  * the plaza round the monument (radius, blocks), its pool and the pool's rim (the water never flows:
- * sim/water.ts moves only what changed), the trees on the diagonals (blocks out along x and z)
+ * sim/water.ts moves only what changed), the trees on the southern diagonals (blocks out along x and z; the
+ * northern ones made room for the eight-team portals)
  */
 const PLAZA = 8.2
 const POOL = 4.4
@@ -159,6 +170,14 @@ const edgeAt = (x: number, z: number) => {
 }
 /** which way from the middle is (x, z): MODES' (and PORTALS') order, north, east, south, west */
 const wayOf = (x: number, z: number) => (Math.abs(z) >= Math.abs(x) ? (z < 0 ? 0 : 2) : x > 0 ? 1 : 3)
+/** the portal off the four ways (index into PORTALS) whose path (x, z) is on, from the plaza to it; -1: none */
+const sidePath = (x: number, z: number) => {
+  for (let i = 4; i < PORTALS.length; i++) {
+    const p = PORTALS[i]
+    if (Math.abs(x - p.cx) <= 1 && z > p.cz && z < 0) return i
+  }
+  return -1
+}
 
 /** grass with a flower (chance) or a tuft on it, at y */
 const plant = (x: number, z: number, y: number, flowers: number) => {
@@ -238,22 +257,23 @@ const fillColumn = (x: number, z: number) => {
   const edge = edgeAt(x, z)
   const ax = Math.abs(x)
   const az = Math.abs(z)
-  // a tree on each diagonal: jacaranda on one, maple on the other (its crown may reach past the edge)
+  // a tree on each southern diagonal: jacaranda on one, maple on the other (its crown may reach past the edge)
   const tx = ax - TREE_AT
   const tz = az - TREE_AT
-  const inCrown = Math.abs(tx) <= 3 && Math.abs(tz) <= 3
+  const inCrown = z > 0 && Math.abs(tx) <= 3 && Math.abs(tz) <= 3
   if (r > edge && !inCrown) return false
   const way = wayOf(x, z)
   if (r <= edge) {
     // the top: the plaza in marble (its rim in tiles), the paths to the portals with a line in each one's
     // colour down the middle (the plaza's too, from the monument out), grass round them
     const plaza = r <= PLAZA
-    const path = (ax <= 1 && az <= PORTAL_DIST) || (az <= 1 && ax <= PORTAL_DIST)
-    const line = (x === 0 || z === 0) && r > POOL_RIM
+    const side = sidePath(x, z)
+    const path = (ax <= 1 && az <= PORTAL_DIST) || (az <= 1 && ax <= PORTAL_DIST) || side >= 0
+    const line = side >= 0 ? x === PORTALS[side].cx : (x === 0 || z === 0) && r > POOL_RIM
     // (the pool is sunk into the floor, level with it so it shows from the plaza: its water, and the plinth in
     // it, stand where the floor would; a ring of tiles round it)
     const sunk = r <= POOL
-    put(LOBBY_Y, sunk ? (ax <= 3 && az <= 2 ? BASALT : WATER) : line && (plaza || path) ? PORTALS[way].tile : plaza ? (r > PLAZA - 1 || r <= POOL_RIM ? MARBLE_TILES : MARBLE) : path ? MARBLE : GRASS)
+    put(LOBBY_Y, sunk ? (ax <= 3 && az <= 2 ? BASALT : WATER) : line && (plaza || path) ? PORTALS[side >= 0 ? side : way].tile : plaza ? (r > PLAZA - 1 || r <= POOL_RIM ? MARBLE_TILES : MARBLE) : path ? MARBLE : GRASS)
     // underneath: deeper towards the middle (a floating island's cone, ragged at its tip)
     underside(x, z, LOBBY_Y, 2 + Math.floor((edge - r) * 0.85 + hash(x, z, 1) * 1.6))
     if (sunk) put(LOBBY_Y - 1, MARBLE) // the pool's floor, seen through the water

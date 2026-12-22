@@ -11,18 +11,20 @@
  *   best fighters) and the player's own record over every match (kept in this browser)
  * - labels over the diamond and jade generators with their level and clock (the host draws them: one
  *   draw call, written again once a second at most)
+ * - a private room's panel (the Room button, or R): its code and PIN to share, the players in, and for its
+ *   host the team size, the bots switch and Start (opened by itself for the host while the room waits)
  * Plain DOM made once. Nothing runs per frame: the DOM changes when a message comes, and a one-second timer
  * counts the clocks down while a match is on. (Only types are imported from the game: the shop and team data
  * come from the host, so the first chunk and this one share no module and no third chunk is split off.)
  */
 import './style.css'
-import { LOAD_LOGO } from '../loadScene'
-import type { BwMessage, BwPlayerView, BwState, ShopTab } from '../../../../server/src/sim/bedwars.ts'
+import { LOAD_LOGO, bedArt } from '../loadScene'
+import type { BwFx, BwMessage, BwPlayerView, BwState, ShopTab } from '../../../../server/src/sim/bedwars.ts'
 
 /** the match's data the screens show (sim/bedwars.ts, handed over by the host) */
 export type BwRules = Pick<
   typeof import('../../../../server/src/sim/bedwars.ts'),
-  'CURRENCIES' | 'CURRENCY_CSS' | 'CURRENCY_NAME' | 'SHOP' | 'SHOP_TABS' | 'shopItem' | 'shopRefusal' | 'teamDef' | 'UPGRADES' | 'UPGRADE_COST' | 'upgradePrice' | 'DIAMOND_GENS' | 'JADE_GENS' | 'DIAMOND_EVERY' | 'JADE_EVERY'
+  'CURRENCIES' | 'CURRENCY_CSS' | 'CURRENCY_NAME' | 'SHOP' | 'SHOP_TABS' | 'shopItem' | 'shopRefusal' | 'teamDef' | 'UPGRADES' | 'UPGRADE_COST' | 'upgradePrice' | 'bwDiamondGens' | 'bwLayout' | 'JADE_GENS' | 'DIAMOND_EVERY' | 'JADE_EVERY' | 'BW_MAPS' | 'BW_MAP_CSS'
 >
 
 /** floating labels in the world (the host's: one atlas, one draw call) */
@@ -44,13 +46,22 @@ export type BwHost = {
   warp(x: number, y: number, z: number): void
   /** the map was made new on the server: the edits here go */
   resync(): void
+  /** another map (sim/bedwars.ts BW_MAPS) or layout (4 or 8 islands): the world is made new here */
+  newMap(map: number, layout: number): void
   /** buy SHOP[index] (the server checks the shop is near and the price) */
   buy(index: number): void
   /** buy the next level of a team upgrade (UPGRADES id) */
   upgrade(id: string): void
+  /** a private room's host: start the match; the match type (team size, teams), the bots and the map (-1: at random; the server checks it is the host) */
+  start(): void
+  roomSettings(team: number, teams: number, bots: boolean, map: number): void
+  /** the match types a private room offers (sim/modes.ts PRIVATE_TYPES), named after the public ones */
+  sizes: readonly { team: number; teams: number; name: string; css: string }[]
   /** the team and whether the player plays the match now (blows, building, the shop) */
   setInPlay(team: number, inPlay: boolean): void
   sound(kind: BwSoundKind): void
+  /** a funny moment at (x, y, z) (sim/bedwars.ts BwFx): the game draws it */
+  fx(f: BwFx, x: number, y: number, z: number): void
   /** how many of an item the player carries; told when the inventory changes */
   count(id: string): number
   onInventory(cb: () => void): void
@@ -64,6 +75,8 @@ export type BwHost = {
   playing(): boolean
   /** the generators' labels (made the first time they are needed) */
   labels(): BwLabels
+  /** the boards over the islands' shops and chests, for a map of `layout` islands (4 or 8) */
+  signs(layout: number): void
 }
 export type BwSoundKind = 'bed' | 'win' | 'lose' | 'kill' | 'tick' | 'start' | 'buy' | 'deny' | 'alarm' | 'boom' | 'upgrade' | 'warp' | 'throw' | 'fuse' | 'build'
 
@@ -81,6 +94,20 @@ const keepTaps = (e: HTMLElement) => {
   e.addEventListener('pointerdown', ev => ev.stopPropagation())
   e.addEventListener('touchstart', ev => ev.stopPropagation(), { passive: true })
 }
+
+/** a touch screen (the Room button is tapped; no R key to name) */
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+/** teams a match of n players makes at team size `team` (as the server: rooms/bedwars.ts start) */
+const teamsFor = (n: number, team: number, teams: number) => Math.min(n, teams, Math.max(2, Math.ceil(n / team)))
+
+/** a team's bed, in its colour (the board's rows: copies of one, never parsed again) */
+const BED_ICON = (() => {
+  const t = document.createElement('template')
+  t.innerHTML = bedArt('bw-team-ico')
+  return t.content.firstElementChild as SVGSVGElement
+})()
+/** the record's cells on the board, before a match */
+const RECORD_CELLS = ['wins', 'kills', 'finals', 'games'] as const
 
 const FEED_MAX = 5
 const FEED_MS = 7000
@@ -109,10 +136,27 @@ export default class BedWarsHud {
     this.boardTitle.innerHTML = LOAD_LOGO
     this.boardModeLine.append(el('i', 't1'), el('i', 't2'), this.boardMode, el('i', 't3'), el('i', 't4'))
     this.boardTitle.append(this.boardModeLine)
-    this.board.append(this.boardTitle, this.boardPhase, this.boardGens, this.boardTeams, this.boardMine, this.boardHint)
-    this.boardPhase.className = 'bw-board-phase'
-    this.boardGens.className = 'bw-board-gens'
+    this.board.append(this.boardTitle, this.boardMap, this.boardGens, this.boardTeams, this.boardRecord, this.boardMine, this.boardHint)
+    this.boardMap.className = 'bw-board-map'
+    // the diamond and jade generators: a gem in its colour, the level and the next one's clock
+    this.boardGens.className = 'bw-board-gens hidden'
+    this.gemD.className = 'bw-gen d'
+    this.gemD.title = 'Diamonds: generator level, next one in'
+    this.gemJ.className = 'bw-gen j'
+    this.gemJ.title = 'Jade: generator level, next one in'
+    this.boardGens.append(this.gemD, this.gemJ)
     this.boardTeams.className = 'bw-board-teams'
+    // the player's record over every match (before a match)
+    this.boardRecord.className = 'bw-board-record'
+    const cells = el('div', 'bw-record-cells')
+    for (const name of RECORD_CELLS) {
+      const cell = el('div', 'bw-record-cell')
+      const n = el('b', '', '0')
+      cell.append(n, el('span', '', name))
+      cells.append(cell)
+      this.recordNums.push(n)
+    }
+    this.boardRecord.append(el('div', 'bw-record-head', 'Your record'), cells)
     this.boardMine.className = 'bw-board-mine'
     this.boardHint.className = 'bw-board-hint'
     this.board.title = 'Players (hold Tab)'
@@ -122,6 +166,13 @@ export default class BedWarsHud {
       this.listPinned = !this.listPinned
       this.paintList()
     })
+    // the clock, top middle: what comes next and when (before the match: its start and the players)
+    this.clockEl.append(this.clockLabel, this.clockTime, this.clockSub, this.clockSeats, this.clockJoin)
+    this.clockLabel.className = 'bw-clock-label'
+    this.clockTime.className = 'bw-clock-time'
+    this.clockSub.className = 'bw-clock-sub'
+    this.clockSeats.className = 'bw-seats'
+    this.clockJoin.className = 'bw-clock-join'
     // the feed, the title, the death screen
     this.feedEl.className = 'bw-feed'
     this.titleEl.className = 'bw-title hidden'
@@ -149,11 +200,12 @@ export default class BedWarsHud {
       this.openShop()
     })
     this.buildShop()
-    // the board, the Shop button and the feed in one column at the top right
+    this.buildRoom()
+    // the board, the Shop and Room buttons and the feed in one column at the top right
     const side = el('div', 'bw-side')
-    side.append(this.board, this.shopBtn, this.feedEl)
-    this.root.append(side, this.titleEl, this.deathEl, this.listEl)
-    document.body.append(this.root, this.shopEl)
+    side.append(this.board, this.shopBtn, this.roomBtn, this.feedEl)
+    this.root.append(side, this.clockEl, this.titleEl, this.deathEl, this.listEl)
+    document.body.append(this.root, this.shopEl, this.roomEl)
     host.onInventory(() => this.shopOpen && this.paintShop())
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && this.shopOpen) this.closeShop()
@@ -189,9 +241,25 @@ export default class BedWarsHud {
    */
   private boardTitle = el('div', 'bw-board-title')
   private boardModeLine = el('div', 'ls-tag bw-board-mode hidden')
+  /** the map's name, in its colour */
+  private boardMap = el('div')
   private boardMode = el('span')
-  private boardPhase = el('div')
   private boardGens = el('div')
+  private gemD = el('span')
+  private gemJ = el('span')
+  private boardRecord = el('div')
+  private recordNums: HTMLElement[] = []
+  /** the clock (top middle): its line, the time, the line under it */
+  private clockEl = el('div', 'bw-clock hidden')
+  private clockLabel = el('div')
+  private clockTime = el('div')
+  private clockSub = el('div')
+  /** before the match: a seat for every place in it, lit as players come in (the newest pops in), and who just came */
+  private clockSeats = el('div')
+  private clockJoin = el('div')
+  private seatsMax = 0
+  private seatNames: Set<string> | null = null
+  private joinUntil = 0
   private boardTeams = el('div')
   private boardMine = el('div')
   private boardHint = el('div')
@@ -233,6 +301,7 @@ export default class BedWarsHud {
     this.root.classList.toggle('hidden', !on)
     if (!on) {
       this.closeShop()
+      this.closeRoom()
       this.labels?.clear()
       this.labelText.length = 0
       if (this.timer) clearInterval(this.timer)
@@ -253,7 +322,10 @@ export default class BedWarsHud {
     this.titleEl.classList.add('hidden')
     this.deathEl.classList.add('hidden')
     this.closeShop()
+    this.roomShown = false
+    this.paintRoom()
     this.paintBoard()
+    this.paintSeats()
     this.paintList()
     this.setShown(false)
     // (the host frees the labels' mesh when the room is left: new ones next time)
@@ -270,9 +342,12 @@ export default class BedWarsHud {
         if (m.phase === 'ended') this.keepRecord(m)
         else this.recorded = false
         this.paintBoard()
+        this.paintSeats()
         this.paintList()
         this.paintLabels()
+        this.host.signs(m.layout)
         this.sayInPlay()
+        this.paintRoom()
         if (this.shopOpen) this.paintShop()
         break
       case 'title':
@@ -298,8 +373,18 @@ export default class BedWarsHud {
       case 'warp':
         this.host.warp(m.x, m.y, m.z)
         break
+      case 'fx':
+        this.host.fx(m.f, m.x, m.y, m.z)
+        break
+      case 'map':
+        // another map: made new here, and named big
+        this.host.newMap(m.map, m.layout)
+        this.title(this.r.BW_MAPS[m.map]?.toUpperCase() ?? 'NEW MAP', 'New map!', this.r.BW_MAP_CSS[m.map], 2600)
+        break
       case 'reset':
         this.revived()
+        // (a private room's next match: its host gets the panel again)
+        this.roomShown = false
         this.listPinned = false
         this.feedEl.textContent = ''
         this.host.resync()
@@ -368,6 +453,43 @@ export default class BedWarsHud {
     }
     if (s.phase === 'ended' && this.listShown) this.paintListFoot()
     if (this.dead && this.deadUntil) this.paintDeath(false)
+    if (this.joinUntil && performance.now() > this.joinUntil) {
+      this.joinUntil = 0
+      this.clockJoin.textContent = ''
+    }
+  }
+
+  /** the seats under the clock before the match (waiting, starting): lit for the players in, the first the player's own */
+  private paintSeats() {
+    const s = this.state
+    if (!s || (s.phase !== 'waiting' && s.phase !== 'starting')) {
+      if (this.seatsMax) this.clockSeats.textContent = ''
+      this.seatsMax = 0
+      this.seatNames = null
+      this.joinUntil = 0
+      this.clockJoin.textContent = ''
+      return
+    }
+    if (s.max !== this.seatsMax) {
+      this.seatsMax = s.max
+      this.clockSeats.textContent = ''
+      for (let i = 0; i < s.max; i++) this.clockSeats.append(el('i', 'bw-seat'))
+    }
+    const pips = this.clockSeats.children
+    for (let i = 0; i < pips.length; i++) {
+      const cls = i < s.n ? (i === 0 ? 'bw-seat on me' : 'bw-seat on') : 'bw-seat'
+      if (pips[i].className !== cls) pips[i].className = cls
+    }
+    // who came in since the last state (not those already in when the player came)
+    const names = s.players.filter(p => !p.me).map(p => p.n)
+    if (this.seatNames) {
+      const fresh = names.filter(n => !this.seatNames!.has(n))
+      if (fresh.length) {
+        this.clockJoin.textContent = fresh.length === 1 ? `${fresh[0]} dropped in!` : `${fresh[0]} +${fresh.length - 1} dropped in!`
+        this.joinUntil = performance.now() + 3500
+      }
+    }
+    this.seatNames = new Set(names)
   }
 
   private secondsGone() {
@@ -381,15 +503,57 @@ export default class BedWarsHud {
       this.boardMode.textContent = mode
       this.boardModeLine.classList.toggle('hidden', !mode)
     }
-    let text = ''
-    if (!s) text = 'Connecting...'
-    // (with bots on the match starts on time all the same: the bots fill the empty seats)
-    else if (s.phase === 'waiting') text = s.left >= 0 ? `Starting in ${Math.max(0, Math.ceil(s.left - this.secondsGone()))}s (${s.n}/${s.max})` : `Waiting for players ${s.n}/${s.max}`
-    else if (s.phase === 'starting') {
-      text = `Starting in ${Math.max(0, Math.ceil(s.left - this.secondsGone()))}s (${s.n}/${s.max})`
-    } else if (s.phase === 'playing') text = s.next ? `${s.next} in ${clock(Math.max(0, s.nextIn - this.secondsGone()))}` : 'Fight!'
-    else text = `Back to the lobby in ${Math.max(0, Math.ceil(s.left - this.secondsGone()))}s`
-    if (this.boardPhase.textContent !== text) this.boardPhase.textContent = text
+    const map = s ? `Map · ${this.r.BW_MAPS[s.map] ?? this.r.BW_MAPS[0]}` : ''
+    if (this.boardMap.textContent !== map) {
+      this.boardMap.textContent = map
+      this.boardMap.style.color = s ? (this.r.BW_MAP_CSS[s.map] ?? '') : ''
+    }
+    // the clock: what it counts to (in the colour of what comes: style.css .bw-clock.<kind>), the time big, and
+    // before the match the players under it; the last ten seconds beat (hot)
+    let kind = 'wait'
+    let label = ''
+    let time = ''
+    let sub = ''
+    let hot = false
+    if (s) {
+      const left = Math.max(0, Math.ceil(s.left - this.secondsGone()))
+      // (with bots on the match starts on time all the same: the bots fill the empty seats)
+      if (s.phase === 'waiting' && s.priv) {
+        label = 'Private room'
+        time = `${s.n}/${s.max}`
+        sub = 'players in the room'
+      } else if (s.phase === 'waiting' && s.left >= 0) {
+        label = 'Starting in'
+        time = clock(left)
+        sub = `${s.n}/${s.max} players`
+        hot = left <= 10
+      } else if (s.phase === 'waiting') {
+        label = 'Waiting for players'
+        time = `${s.n}/${s.max}`
+        sub = `A match needs ${s.need}`
+      } else if (s.phase === 'starting') {
+        kind = 'go'
+        label = 'Get ready'
+        time = clock(left)
+        sub = `${s.n}/${s.max} players`
+        hot = left <= 10
+      } else if (s.phase === 'playing') {
+        const t = Math.max(0, s.nextIn - this.secondsGone())
+        kind = !s.next ? 'over' : s.next.startsWith('Diamond') ? 'diamond' : s.next.startsWith('Jade') ? 'jade' : s.next.startsWith('Beds') ? 'beds' : 'over'
+        label = s.next ? `${s.next} in` : 'Fight!'
+        time = s.next ? clock(t) : ''
+        hot = !!s.next && t <= 10
+      } else {
+        kind = 'end'
+        label = s.priv ? 'Waiting room in' : 'Back to the lobby in'
+        time = clock(left)
+      }
+    }
+    const cls = `bw-clock ${kind}${hot ? ' hot' : ''}${s ? '' : ' hidden'}`
+    if (this.clockEl.className !== cls) this.clockEl.className = cls
+    if (this.clockLabel.textContent !== label) this.clockLabel.textContent = label
+    if (this.clockTime.textContent !== time) this.clockTime.textContent = time
+    if (this.clockSub.textContent !== sub) this.clockSub.textContent = sub
   }
 
   /** the next diamond and jade in (s): the server's clocks, counted down here between its messages */
@@ -406,12 +570,17 @@ export default class BedWarsHud {
 
   private paintGens() {
     const s = this.state
-    let text = ''
-    if (s && s.phase === 'playing') {
+    const on = !!s && s.phase === 'playing'
+    let d = ''
+    let j = ''
+    if (on) {
       const g = this.gensIn()
-      text = `Diamond ${roman(s.dl)} ${clock(g.d)} · Jade ${roman(s.jl)} ${clock(g.j)}`
+      d = `${roman(s.dl)} · ${clock(g.d)}`
+      j = `${roman(s.jl)} · ${clock(g.j)}`
     }
-    if (this.boardGens.textContent !== text) this.boardGens.textContent = text
+    if (this.gemD.textContent !== d) this.gemD.textContent = d
+    if (this.gemJ.textContent !== j) this.gemJ.textContent = j
+    if (this.boardGens.classList.contains('hidden') === on) this.boardGens.classList.toggle('hidden', !on)
   }
 
   /** the labels over the generators: their level and clock (only while a match is on) */
@@ -434,7 +603,7 @@ export default class BedWarsHud {
       }
       i++
     }
-    for (const at of this.r.DIAMOND_GENS) put(`Diamond ${roman(s.dl)} · ${g.d}s`, '#5ee8e8', at)
+    for (const at of this.r.bwDiamondGens(this.r.bwLayout(s.layout))) put(`Diamond ${roman(s.dl)} · ${g.d}s`, '#5ee8e8', at)
     for (const at of this.r.JADE_GENS) put(`Jade ${roman(s.jl)} · ${g.j}s`, '#4cd964', at)
   }
 
@@ -444,19 +613,27 @@ export default class BedWarsHud {
     const s = this.state
     this.boardTeams.textContent = ''
     const playing = !!s && (s.phase === 'playing' || s.phase === 'ended')
+    // (more than four teams: two columns)
+    const many = !!s && playing && s.teams.length > 4
+    if (this.boardTeams.classList.contains('many') !== many) this.boardTeams.classList.toggle('many', many)
+    // (the colours along the board's top: the map's four or eight teams)
+    const eight = !!s && s.layout === 8
+    if (this.board.classList.contains('l8') !== eight) this.board.classList.toggle('l8', eight)
     if (s && playing) {
       for (const v of s.teams) {
         const t = this.r.teamDef(v.id)
         if (!t) continue
-        const row = el('div', 'bw-team' + (v.alive === 0 ? ' out' : '') + (v.id === s.team ? ' mine' : ''))
-        const dot = el('i', 'bw-team-dot')
-        dot.style.background = t.css
+        // the team's bed in its colour (faded once it is broken), its name, then the bed's state
+        const row = el('div', 'bw-team' + (v.alive === 0 ? ' out' : '') + (v.bed ? '' : ' nobed') + (v.id === s.team ? ' mine' : ''))
+        row.style.setProperty('--c', t.css)
+        const ico = BED_ICON.cloneNode(true) as SVGSVGElement
+        ico.style.color = t.css
         const name = el('span', 'bw-team-name', t.name)
         name.style.color = t.css
         const bed = el('span', v.bed ? 'bw-bed ok' : v.alive > 0 ? 'bw-bed alive' : 'bw-bed gone', v.bed ? '✔' : v.alive > 0 ? String(v.alive) : '✘')
         bed.title = v.bed ? 'Bed standing' : v.alive > 0 ? 'Bed gone: players left' : 'Out'
-        row.append(dot, name, bed)
-        if (v.id === s.team) row.append(el('span', 'bw-you', 'YOU'))
+        row.append(ico, name, bed)
+        if (v.id === s.team && !many) row.append(el('span', 'bw-you', 'YOU'))
         this.boardTeams.append(row)
       }
     }
@@ -474,14 +651,20 @@ export default class BedWarsHud {
       mine = bits.join(' · ')
     }
     if (this.boardMine.textContent !== mine) this.boardMine.textContent = mine
+    // before a match: the player's record (only the numbers that changed are written)
+    const before = !s || s.phase === 'waiting' || s.phase === 'starting'
+    if (this.boardRecord.classList.contains('hidden') === before) this.boardRecord.classList.toggle('hidden', !before)
+    if (before) {
+      for (let i = 0; i < RECORD_CELLS.length; i++) {
+        const n = String(this.record[RECORD_CELLS[i]])
+        if (this.recordNums[i].textContent !== n) this.recordNums[i].textContent = n
+      }
+    }
     let hint = ''
-    if (!s || s.phase === 'waiting') {
-      const r = this.record
-      hint = r.games
-        ? `Your record: ${r.wins} wins · ${r.kills} kills · ${r.finals} finals · ${r.games} games`
-        : s && s.left >= 0
-          ? 'Bots fill the empty seats if no more players come'
-          : `A match needs ${s?.need ?? 2} players`
+    if (s?.priv && s.phase === 'waiting')
+      hint = s.priv.host ? `You are the host: open Room${TOUCH ? '' : ' (R)'} to start` : `Waiting for ${s.priv.hostName || 'the host'} to start`
+    else if (!s || s.phase === 'waiting') {
+      hint = s && s.left >= 0 ? 'Bots fill the empty seats if no more players come' : `A match needs ${s?.need ?? 2} players`
     } else if (s.phase === 'starting') hint = 'Get ready! Teams are picked at the start'
     else if (s.out) hint = 'You are out: watching'
     else if (s.phase === 'playing') hint = 'Protect your bed, break the others! (Tab: players)'
@@ -566,6 +749,211 @@ export default class BedWarsHud {
     } catch {
       // (private browsing: kept for this visit only)
     }
+  }
+
+  // ------------------------------------------------------------ a private room's panel
+
+  private roomBtn = el('button')
+  private roomEl = el('div')
+  private roomOpen = false
+  /** the panel opened by itself for this room's host already (once while it waits; again after a match) */
+  private roomShown = false
+  private roomTimer: ReturnType<typeof setTimeout> | null = null
+  private roomCode = el('div', 'bw-room-big')
+  private roomPin = el('div', 'bw-room-big')
+  private roomCopy = el('button', 'button bw-room-copy', 'Copy')
+  private roomPlayers = el('div', 'bw-room-players')
+  private roomHostBox = el('div', 'bw-room-host')
+  private roomSizes: HTMLButtonElement[] = []
+  private roomMaps: HTMLButtonElement[] = []
+  private roomBots = el('input')
+  private roomStart = el('button')
+  private roomNote = el('div', 'bw-room-note')
+
+  /** in a private room (its panel can open) */
+  get hasRoom() {
+    return !!this.state?.priv
+  }
+  get isRoomOpen() {
+    return this.roomOpen
+  }
+
+  private buildRoom() {
+    this.roomBtn.type = 'button'
+    this.roomBtn.className = 'bw-room-btn hidden'
+    this.roomBtn.innerHTML = '<i class="bw-lock"></i><span>Room</span>'
+    this.roomBtn.title = 'The private room: its code and PIN, the settings and Start (R)'
+    keepTaps(this.roomBtn)
+    this.roomBtn.addEventListener('click', e => {
+      e.stopPropagation()
+      this.openRoom()
+    })
+    this.roomEl.className = 'bw-shop bw-room hidden'
+    const box = el('div', 'bw-shop-box bw-room-box')
+    box.setAttribute('role', 'dialog')
+    box.setAttribute('aria-modal', 'true')
+    const head = el('div', 'bw-shop-head')
+    const close = el('button', 'button bw-shop-close', '✕')
+    close.type = 'button'
+    close.title = 'Close (R or Esc)'
+    close.addEventListener('click', () => this.closeRoom())
+    head.append(el('div', 'bw-shop-title bw-room-title', 'PRIVATE ROOM'), el('div', 'bw-room-gap'), close)
+    // the code and the PIN, big: read out or copied for friends
+    const ids = el('div', 'bw-room-ids')
+    const code = el('div', 'bw-room-id')
+    code.append(el('span', 'bw-room-label', 'CODE'), this.roomCode)
+    const pin = el('div', 'bw-room-id')
+    pin.append(el('span', 'bw-room-label', 'PIN'), this.roomPin)
+    this.roomCopy.type = 'button'
+    this.roomCopy.title = 'Copy the code and PIN to send to friends'
+    this.roomCopy.addEventListener('click', () => this.copyRoom())
+    ids.append(code, pin, this.roomCopy)
+    // the host's settings (everyone sees them; only the host changes them, while the room waits)
+    const sizes = el('div', 'bw-room-sizes')
+    for (const s of this.host.sizes) {
+      const b = el('button', 'bw-tab bw-room-size', s.name)
+      b.type = 'button'
+      b.style.setProperty('--mode', s.css)
+      b.title = `${s.teams} teams of ${s.team}`
+      b.addEventListener('click', () => this.setRoom(s, undefined))
+      sizes.append(b)
+      this.roomSizes.push(b)
+    }
+    const sw = el('label', 'bw-room-switch')
+    this.roomBots.type = 'checkbox'
+    this.roomBots.addEventListener('change', () => this.setRoom(undefined, this.roomBots.checked))
+    sw.append(this.roomBots, el('i', 'bw-room-knob'), el('span', '', 'Fill empty seats with bots'))
+    // the map: one picked for every match, or a new one at random each time
+    const maps = el('div', 'bw-room-sizes bw-room-maps')
+    this.r.BW_MAPS.forEach((name, i) => this.roomMaps.push(this.mapButton(maps, name, i, this.r.BW_MAP_CSS[i])))
+    this.roomMaps.push(this.mapButton(maps, 'Random', -1, '#cfd8e3'))
+    this.roomHostBox.append(el('div', 'bw-room-label', 'MATCH TYPE'), sizes, el('div', 'bw-room-label', 'MAP'), maps, sw)
+    this.roomStart.type = 'button'
+    this.roomStart.className = 'bw-room-start'
+    this.roomStart.addEventListener('click', () => {
+      if (!this.roomStart.disabled) this.host.start()
+    })
+    box.append(head, ids, this.roomPlayers, this.roomHostBox, this.roomStart, this.roomNote)
+    keepTaps(box)
+    this.roomEl.append(box)
+    keepTaps(this.roomEl)
+    // a tap outside the box closes it
+    this.roomEl.addEventListener('click', e => e.target === this.roomEl && this.closeRoom())
+  }
+
+  private mapButton(box: HTMLElement, name: string, map: number, css: string) {
+    const b = el('button', 'bw-tab bw-room-size bw-room-map', name)
+    b.type = 'button'
+    b.style.setProperty('--mode', css)
+    b.dataset.map = String(map)
+    b.title = map < 0 ? 'A new map at random for every match' : `Play on ${name}`
+    b.addEventListener('click', () => this.setRoom(undefined, undefined, map))
+    box.append(b)
+    return b
+  }
+
+  /** the host changed the match type (team size, teams), the bots or the map (the server answers with the state) */
+  private setRoom(type: { team: number; teams: number } | undefined, bots: boolean | undefined, map?: number) {
+    const s = this.state
+    const p = s?.priv
+    if (!s || !p?.host || s.phase !== 'waiting') return
+    this.host.roomSettings(type?.team ?? p.team, type?.teams ?? p.teams, bots ?? p.bots, map ?? p.map)
+  }
+
+  private copyRoom() {
+    const p = this.state?.priv
+    if (!p) return
+    const said = (t: string) => {
+      this.roomCopy.textContent = t
+      setTimeout(() => (this.roomCopy.textContent = 'Copy'), 1600)
+    }
+    const text = `Join my Bed Battles private room! Code ${p.code} · PIN ${p.pin}`
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => said('Copied!'), () => said('Read it out'))
+    else said('Read it out')
+  }
+
+  openRoom() {
+    if (!this.state?.priv || this.roomOpen || !this.shown) return
+    this.closeShop()
+    this.roomOpen = true
+    this.paintRoom()
+    this.roomEl.classList.remove('hidden')
+    this.host.release()
+  }
+
+  closeRoom() {
+    if (this.roomTimer) clearTimeout(this.roomTimer)
+    this.roomTimer = null
+    if (!this.roomOpen) return
+    this.roomOpen = false
+    this.roomEl.classList.add('hidden')
+    if (this.host.playing()) this.host.grab()
+  }
+
+  /** the Room button and the panel as the state says (only the text that changed is written) */
+  private paintRoom() {
+    const s = this.state
+    const p = s?.priv
+    const inPlay = !!s && s.phase === 'playing' && s.team > 0 && !s.out
+    this.roomBtn.classList.toggle('hidden', !p || inPlay)
+    if (!s || !p) {
+      this.closeRoom()
+      return
+    }
+    // the match on its way: out of the way
+    if (s.phase === 'starting' || inPlay) this.closeRoom()
+    // the host, the room waiting: the panel comes up by itself (a moment after coming in: the mouse was
+    // just taken into the game)
+    if (!this.roomShown && p.host && s.phase === 'waiting' && this.shown && !this.roomOpen) {
+      this.roomShown = true
+      this.roomTimer = setTimeout(() => {
+        this.roomTimer = null
+        const now = this.state
+        if (now?.priv?.host && now.phase === 'waiting' && !this.dead && this.host.playing()) this.openRoom()
+      }, 700)
+    }
+    if (!this.roomOpen) return
+    if (this.roomCode.textContent !== p.code) this.roomCode.textContent = p.code
+    if (this.roomPin.textContent !== p.pin) this.roomPin.textContent = p.pin
+    this.roomPlayers.textContent = `${s.n} / ${s.max} players · ${p.teams} teams of ${p.team} · bots ${p.bots ? 'on' : 'off'} · ${p.map < 0 ? 'random maps' : (this.r.BW_MAPS[p.map] ?? '')}`
+    const edit = p.host && s.phase === 'waiting'
+    this.roomSizes.forEach((b, i) => {
+      b.classList.toggle('on', this.host.sizes[i].team === p.team && this.host.sizes[i].teams === p.teams)
+      b.disabled = !edit
+    })
+    for (const b of this.roomMaps) {
+      b.classList.toggle('on', Number(b.dataset.map) === p.map)
+      b.disabled = !edit
+    }
+    this.roomBots.checked = p.bots
+    this.roomBots.disabled = !edit
+    this.roomHostBox.classList.toggle('locked', !edit)
+    let label = 'Start Match'
+    let can = false
+    let note = ''
+    if (s.phase === 'waiting') {
+      if (p.host) {
+        can = p.bots || s.n >= 2
+        note = !can
+          ? 'Waiting for friends: share the code and PIN, or turn the bots on'
+          : p.bots
+            ? `Bots fill ${p.teams === 8 ? 'eight' : 'four'} teams of ${p.team} at the start`
+            : `${s.n} players: ${teamsFor(s.n, p.team, p.teams)} teams`
+      } else note = `Waiting for ${p.hostName || 'the host'} to start the match`
+    } else if (s.phase === 'starting') {
+      label = 'Starting...'
+      note = 'Get ready!'
+    } else if (s.phase === 'playing') {
+      label = 'Match running'
+      note = 'Friends who come in now watch until the next match'
+    } else {
+      label = 'Match over'
+      note = 'The next match is in this room'
+    }
+    if (this.roomStart.textContent !== label) this.roomStart.textContent = label
+    this.roomStart.disabled = !can
+    this.roomStart.classList.toggle('hidden', !p.host)
+    if (this.roomNote.textContent !== note) this.roomNote.textContent = note
   }
 
   // ------------------------------------------------------------ the shop
@@ -673,6 +1061,7 @@ export default class BedWarsHud {
   openShop() {
     const s = this.state
     if (!s || s.phase !== 'playing' || s.out || this.dead || this.shopOpen) return
+    this.closeRoom()
     this.shopOpen = true
     this.shopMsg.textContent = 'Right-click the stand on your island, or tap Shop'
     this.shopMsg.classList.remove('bad')

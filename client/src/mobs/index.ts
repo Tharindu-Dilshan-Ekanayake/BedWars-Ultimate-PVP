@@ -24,7 +24,7 @@ const makeGlowTexture = (inner: string, mid: string, outer: string) => {
   g.fillRect(0, 0, 32, 32)
   return new THREE.CanvasTexture(c)
 }
-type Flight = { s: THREE.Sprite; fx: number; fy: number; fz: number; tx: number; ty: number; tz: number; t: number; dur: number; arc: number; color: string; big: boolean; potion: boolean }
+type Flight = { s: THREE.Sprite; size: number; fx: number; fy: number; fz: number; tx: number; ty: number; tz: number; t: number; dur: number; arc: number; color: string; big: boolean; potion: boolean }
 /** fireballs and potions in flight at once (pooled) */
 const MAX_FLIGHTS = 24
 
@@ -138,6 +138,8 @@ export default class EntityRenderer {
   private flightPool: THREE.Sprite[] = []
   private fireMaterial: THREE.SpriteMaterial | null = null
   private potionMaterials = new Map<string, THREE.SpriteMaterial>()
+  /** a fireball in flight is at (x, y, z) (every other frame: its embers) */
+  onEmber: ((x: number, y: number, z: number) => void) | null = null
   /** something burst at (x, y, z): a fireball (orange), a splash (its colour) */
   onBurst: ((x: number, y: number, z: number, color: string, big: boolean, potion: boolean) => void) | null = null
 
@@ -152,7 +154,7 @@ export default class EntityRenderer {
     s.scale.setScalar(scale)
     s.position.set(fx, fy, fz)
     s.visible = s.matrixAutoUpdate = true
-    this.flights.push({ s, fx, fy, fz, tx, ty, tz, t: 0, dur: Math.max(0.05, t), arc, color, big, potion })
+    this.flights.push({ s, size: scale, fx, fy, fz, tx, ty, tz, t: 0, dur: Math.max(0.05, t), arc, color, big, potion })
   }
 
   /** a fireball flies (every blast orb and TNT blast; big: a blast's) */
@@ -201,6 +203,11 @@ export default class EntityRenderer {
       const f = this.flights[i]
       f.t = Math.min(1, f.t + delta / f.dur)
       f.s.position.set(f.fx + (f.tx - f.fx) * f.t, f.fy + (f.ty - f.fy) * f.t + f.arc * f.t * (1 - f.t), f.fz + (f.tz - f.fz) * f.t)
+      if (!f.potion) {
+        // a fireball flickers and leaves embers behind
+        f.s.scale.setScalar(f.size * (0.82 + Math.random() * 0.36))
+        if ((this.frame & 1) === 0) this.onEmber?.(f.s.position.x, f.s.position.y, f.s.position.z)
+      }
       if (f.t >= 1) {
         f.s.visible = f.s.matrixAutoUpdate = false
         this.flightPool.push(f.s)

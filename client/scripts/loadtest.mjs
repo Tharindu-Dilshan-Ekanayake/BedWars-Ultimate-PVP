@@ -6,7 +6,8 @@
  *   npm run build                      (once: the test runs server/build)
  *   npm run loadtest                   (from the project root)
  *   npm --prefix client run loadtest -- --mode doubles --bots 8 --seconds 60 --fps-seconds 20 --no-browser --out report.json --profile
- *   (--mode solo | doubles | threes | fours: the match type, server/src/sim/modes.ts; --bots: its seats at most)
+ *   (--mode solo | doubles | threes | fours | solo8 | doubles8: the match type, server/src/sim/modes.ts (the last
+ *   two on the eight-island map: doubles8, 16 players in 8 teams); --bots: its seats at most)
  *   (--profile also saves a CPU profile of each browser run next to the report, for Chrome DevTools)
  *
  * Everything runs on this machine and is removed afterwards:
@@ -179,7 +180,7 @@ let worldId = ''
 let roomId = ''
 let phase = 'join'
 const shopIndex = name => BW.SHOP.findIndex(e => e.name === name)
-const SHOP_AT = { wool: shopIndex('Wool'), orb: shopIndex('Blast Orb'), tnt: shopIndex('TNT'), tower: shopIndex('Pop-up Tower') }
+const SHOP_AT = { wool: shopIndex('Wool'), orb: shopIndex('Fireball'), tnt: shopIndex('TNT'), tower: shopIndex('Pop-up Tower') }
 const UPS = ['sharp', 'armor', 'haste', 'forge', 'heal', 'trap']
 
 const joinBot = async i => {
@@ -257,7 +258,7 @@ const stepBots = () => {
   tick++
   for (const b of bots) {
     if (b.closed || !b.started || b.dead) continue
-    const t = BW.teamDef(b.team)
+    const t = BW.teamAt(b.team, MODE.teams)
     if (!t) continue
     // round the generator (within pickup reach, and the shop's), 10 moves a second as a client sends
     const g = BW.teamGen(t)

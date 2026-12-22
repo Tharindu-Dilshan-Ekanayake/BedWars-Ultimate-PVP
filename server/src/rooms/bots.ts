@@ -21,7 +21,7 @@ import type Inventory from '../sim/inventory.ts'
 import type { SimPlayer } from '../sim/drops.ts'
 import type { GameSession } from '../sim/session.ts'
 import { B } from '../sim/blocks.ts'
-import { BW_Y, HOME_REACH, SHOP, TEAMS, VOID_Y, bwMayPlace, islandCell, nearShop, teamBed, teamDef, teamGen, type TeamDef } from '../sim/bedwars.ts'
+import { BW_Y, HOME_REACH, SHOP, TEAM_LOOKS, VOID_Y, bwMayPlace, bwTeams, islandCell, nearShop, teamAt, teamBed, teamGen, type BwLayout, type TeamDef } from '../sim/bedwars.ts'
 import type { PlayerState } from './schema/WorldState.ts'
 import type { BedWarsMatch } from './bedwars.ts'
 
@@ -63,6 +63,15 @@ const GATHER_MOST = 25
 const GUARD_WOOL = 16
 /** the rushers' lane: this far right of their island's middle line (clear of the middle hall's pillars) */
 const LANE = 2
+/**
+ * how far out from the island's middle (blocks, towards the middle of the map) a lane lands on the middle
+ * island; eight islands: there the lane is on the side nearer the map's axis (the shorter bridge), it lands
+ * by a corner of the middle's road, and the way to another corner goes round the road (never through the hall)
+ */
+const LAND_4 = 37
+const LAND_8 = 28
+/** eight islands: the middle road's corners are this far from the middle along x and z */
+const RING_8 = 11
 /** digging a block that takes longer than this (s): not worth it (obsidian) */
 const DIG_MOST = 5
 
@@ -100,17 +109,23 @@ const BUY_COPPER = shopIndex('Copper Armour')
 const BUY_IRON_ARMOR = shopIndex('Iron Armour')
 
 /** per team (index id - 1): its wool (item and block) */
-const WOOL_ITEM = TEAMS.map(t => `${t.dye}_wool`)
-const WOOL_BLOCK = TEAMS.map(t => BLOCK_DATA.find(b => b?.name === `${t.dye}_wool`)?.id ?? B.air)
-/** per team: its bed's halves (foot x, z, head x, z) */
-const BEDS = TEAMS.map(t => {
-  const b = teamBed(t)
-  return [b.foot.x, b.foot.z, b.head.x, b.head.z]
-})
-/** per team: where its defender stands (behind the bed, the middle in front), and the blocks that cover the bed, tops first */
-const GUARD_SPOT = TEAMS.map(t => islandCell(t, 0, 1))
-const COVER = TEAMS.map((t, i) => {
-  const [fx, fz, hx, hz] = BEDS[i]
+const WOOL_ITEM = TEAM_LOOKS.map(t => `${t.dye}_wool`)
+const WOOL_BLOCK = TEAM_LOOKS.map(t => BLOCK_DATA.find(b => b?.name === `${t.dye}_wool`)?.id ?? B.air)
+/**
+ * a layout's homes, per team (index id - 1): its bed's halves (foot x, z, head x, z), where its defender
+ * stands (behind the bed, the middle in front), and the blocks that cover the bed, tops first
+ */
+type Homes = { beds: readonly number[][]; guard: readonly { x: number; z: number }[]; cover: readonly number[][] }
+const homes = (layout: BwLayout): Homes => {
+  const teams = bwTeams(layout)
+  const beds = teams.map(t => {
+    const b = teamBed(t)
+    return [b.foot.x, b.foot.z, b.head.x, b.head.z]
+  })
+  return { beds, guard: teams.map(t => islandCell(t, 0, 1)), cover: beds.map(bed => coverOf(bed)) }
+}
+const coverOf = (bed: readonly number[]) => {
+  const [fx, fz, hx, hz] = bed
   const cells: number[] = [fx, BW_Y + 2, fz, hx, BW_Y + 2, hz]
   for (const [x, z] of [[fx, fz], [hx, hz]])
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -120,7 +135,11 @@ const COVER = TEAMS.map((t, i) => {
       cells.push(cx, BW_Y + 1, cz)
     }
   return cells
-})
+}
+const HOMES_4 = homes(4)
+const HOMES_8 = homes(8)
+/** team `t`'s lane: blocks right of its island's middle line (eight islands: the side nearer the map's axis) */
+const laneOf = (t: TeamDef, layout: BwLayout) => (layout === 8 && t.rx * t.cx + t.rz * t.cz > 0 ? -LANE : LANE)
 
 /**
  * The way a bot looks, as players send it: a bot turns as a camera does (yaw 0 looks along -z, it goes
@@ -302,7 +321,7 @@ export class BotCrew {
     b.stuck = 0
     b.gatherT = 0
     b.thinkIn = 0.3 + Math.random() * THINK
-    const t = teamDef(this.host.match.teamOf(id))
+    const t = this.isle(this.host.match.teamOf(id))
     b.yaw = t ? Math.atan2(-t.fx, -t.fz) : Math.random() * Math.PI * 2
     const p = this.host.player(id)
     if (p) {
@@ -426,7 +445,7 @@ export class BotCrew {
 
   private think(b: Bot) {
     const m = this.host.match
-    const t = teamDef(b.team)
+    const t = this.isle(b.team)
     const inv = this.host.inv(b.id)
     if (!t || !inv) return
     const wool = inv.count(WOOL_ITEM[b.team - 1])
@@ -489,7 +508,7 @@ export class BotCrew {
   private pickFoe(b: Bot, anywhere: boolean) {
     const m = this.host.match
     const foes = m.foes(b.team, this.foeIds)
-    const bed = BEDS[b.team - 1]
+    const bed = this.homes.beds[b.team - 1]
     const guard = b.role === DEFENDER && m.bedUp(b.team)
     let best: string | null = null
     let bestD = Infinity
@@ -517,22 +536,42 @@ export class BotCrew {
     const m = this.host.match
     let pick = 0
     let n = 0
-    for (const t of TEAMS) if (t.id !== b.team && m.bedUp(t.id) && Math.random() * ++n < 1) pick = t.id
+    for (const t of bwTeams(m.layout)) if (t.id !== b.team && m.bedUp(t.id) && Math.random() * ++n < 1) pick = t.id
     return pick
   }
 
   /**
    * The way to team `et`'s bed: out along the bot's lane to the middle, across it, along the enemy's lane
-   * to its island, and to the front of the bed (bridged where there is nothing to stand on). Already out
-   * there: from the nearest point of it.
+   * to its island, and to the front of the bed (bridged where there is nothing to stand on). Eight islands:
+   * across the middle round its road, by one corner more when the enemy's lane lands at the opposite one.
+   * Already out there: from the nearest point of it.
    */
   private setRoute(b: Bot, et: number) {
-    const a = teamDef(b.team)
-    const e = teamDef(et)
+    const L = this.host.match.layout
+    const a = this.isle(b.team)
+    const e = this.isle(et)
     const r = b.route
     r.length = 0
     if (!a || !e) return
-    for (const c of [islandCell(a, LANE, -1), islandCell(a, LANE, 6), islandCell(a, LANE, 37), islandCell(e, LANE, 37), islandCell(e, LANE, 6), islandCell(e, 0, 6)]) r.push(c.x + 0.5, c.z + 0.5)
+    const la = laneOf(a, L)
+    const le = laneOf(e, L)
+    const land = L === 8 ? LAND_8 : LAND_4
+    const p = (t: TeamDef, u: number, v: number) => {
+      const c = islandCell(t, u, v)
+      r.push(c.x + 0.5, c.z + 0.5)
+    }
+    p(a, la, -1)
+    p(a, la, 6)
+    p(a, la, land)
+    if (L === 8) {
+      // (the lanes land by the road's corners: opposite ones go by a third, the bot's x and the enemy's z)
+      const from = islandCell(a, la, land)
+      const to = islandCell(e, le, land)
+      if (Math.sign(from.x) !== Math.sign(to.x) && Math.sign(from.z) !== Math.sign(to.z)) r.push(Math.sign(from.x) * RING_8 + 0.5, Math.sign(to.z) * RING_8 + 0.5)
+    }
+    p(e, le, land)
+    p(e, le, 6)
+    p(e, 0, 6)
     b.routeAt = 0
     if (this.atHome(b, a)) return
     let best = Infinity
@@ -549,10 +588,20 @@ export class BotCrew {
     return Math.abs(b.x - t.cx) <= HOME_REACH && Math.abs(b.z - t.cz) <= HOME_REACH && b.y > BW_Y - 2
   }
 
-  /** the next block of the bed's cover still to lay (its index in COVER), -1: all laid */
+  /** team `id` on the match's map (its look and its island); undefined: none */
+  private isle(id: number) {
+    return teamAt(id, this.host.match.layout)
+  }
+  /** the match's layout's homes (beds, guard spots, covers) */
+  private get homes() {
+    return this.host.match.layout === 8 ? HOMES_8 : HOMES_4
+  }
+
+  /** the next block of the bed's cover still to lay (its index in the cover), -1: all laid */
   private coverLeft(team: number) {
-    const c = COVER[team - 1]
-    for (let i = 0; i < c.length; i += 3) if (this.host.world.getBlock(c[i], c[i + 1], c[i + 2]) === B.air && bwMayPlace(c[i], c[i + 1], c[i + 2])) return i
+    const c = this.homes.cover[team - 1]
+    const L = this.host.match.layout
+    for (let i = 0; i < c.length; i += 3) if (this.host.world.getBlock(c[i], c[i + 1], c[i + 2]) === B.air && bwMayPlace(c[i], c[i + 1], c[i + 2], L)) return i
     return -1
   }
 
@@ -588,7 +637,7 @@ export class BotCrew {
       if (this.go(b, b.sideX, b.sideZ, WALK, false, 0.2) !== MOVING) b.side = 0
       return
     }
-    const t = teamDef(b.team)
+    const t = this.isle(b.team)
     if (!t) return
     switch (b.goal) {
       case GATHER: {
@@ -608,7 +657,7 @@ export class BotCrew {
         return
       }
       case GUARD: {
-        const s = GUARD_SPOT[b.team - 1]
+        const s = this.homes.guard[b.team - 1]
         if (this.go(b, s.x + 0.5, s.z + 0.5, WALK, false, 0.5) === ARRIVED) {
           b.yaw = Math.atan2(-t.fx, -t.fz)
           b.pitch = 0
@@ -693,7 +742,7 @@ export class BotCrew {
   }
 
   private nearOwnBed(b: Bot, x: number, z: number) {
-    const bed = BEDS[b.team - 1]
+    const bed = this.homes.beds[b.team - 1]
     return Math.abs(x - bed[0]) + Math.abs(z - bed[1]) <= 2 || Math.abs(x - bed[2]) + Math.abs(z - bed[3]) <= 2
   }
 
@@ -796,9 +845,9 @@ export class BotCrew {
       b.goal = GUARD
       return
     }
-    const s = GUARD_SPOT[b.team - 1]
+    const s = this.homes.guard[b.team - 1]
     if (this.go(b, s.x + 0.5, s.z + 0.5, WALK, false, 0.6) !== ARRIVED) return
-    const c = COVER[b.team - 1]
+    const c = this.homes.cover[b.team - 1]
     this.face(b, c[i] + 0.5, c[i + 1] + 0.5, c[i + 2] + 0.5)
     if (b.placeIn > 0) return
     b.placeIn = PLACE_GAP
@@ -830,7 +879,7 @@ export class BotCrew {
       b.goal = IDLE
       return
     }
-    const bed = BEDS[b.target - 1]
+    const bed = this.homes.beds[b.target - 1]
     const foot = Math.hypot(b.x - bed[0] - 0.5, b.z - bed[1] - 0.5) <= Math.hypot(b.x - bed[2] - 0.5, b.z - bed[3] - 0.5)
     const hx = foot ? bed[0] : bed[2]
     const hz = foot ? bed[1] : bed[3]

@@ -60,6 +60,8 @@ const EFFECT_VOLUME: Record<EffectName, number> = {
   whoop: 0.11,
   bonk: 0.17,
   bloop: 0.13,
+  honk: 0.16,
+  popper: 0.18
 }
 // scratch
 const earPos = new THREE.Vector3()

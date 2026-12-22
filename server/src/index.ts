@@ -6,7 +6,7 @@ import {
   createEndpoint
 } from 'colyseus'
 import { WorldRoom } from './rooms/WorldRoom.ts'
-import { LOBBY_ROOM, MODES } from './sim/modes.ts'
+import { LOBBY_ROOM, MODES, PRIVATE_ROOM } from './sim/modes.ts'
 import { statsEndpoints } from './api/stats.ts'
 import { onlineEndpoints } from './api/online.ts'
 import { knobEndpoints, startEvents } from './events.ts'
@@ -82,7 +82,10 @@ const server = defineServer({
     // one kind of room per match type (sim/modes.ts: Solo, Doubles, 3v3v3v3, 4v4v4v4; Doubles keeps the
     // name 'bedwars'), each the BedWars map (rooms/bedwars.ts). joinOrCreate fills one waiting for players
     // (a match running makes its room private). The room kind's options win over the client's
-    ...Object.fromEntries(MODES.map(m => [m.room, defineRoom(WorldRoom, { mode: m.id })]))
+    ...Object.fromEntries(MODES.map(m => [m.room, defineRoom(WorldRoom, { mode: m.id })])),
+    // private rooms (sim/modes.ts PRIVATE_ROOM): only ever made with create (the lobby menu's Private Room),
+    // joined by code and PIN; the host picks the team size and starts the match
+    [PRIVATE_ROOM]: defineRoom(WorldRoom, { mode: 'private' })
   },
   // GET /api/stats answers only when STATS_KEY is set (load tests)
   // GET /api/online: how many are playing now on this server (the menu)

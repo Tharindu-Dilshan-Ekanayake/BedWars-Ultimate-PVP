@@ -14,7 +14,7 @@ import { getBloxityEnv, onBloxityEnvChanged } from './env'
 import { loadEmotes } from './avatar'
 
 /** Game id this game is registered under on bloxity.io (same as the hosting id). */
-export const GAME_SLUG = 'build-a-fort'
+export const GAME_SLUG = 'bed-battles'
 /**
  * Ads, for now OFF (set true to bring them back): no banners on any screen (every screen is declared
  * `show: false` and the game never asks for an ad screen), and the game's own death screen (no ad
@@ -31,7 +31,7 @@ export const ADS_ENABLED = false
  * SDK's matchmaker points at localhost and would only fail (404) and retry for a minute. The built
  * game (deployed to Legion) uses the hosted server.
  */
-export const HOSTING_ID = import.meta.env.DEV ? '' : 'build-a-fort'
+export const HOSTING_ID = import.meta.env.DEV ? '' : 'bed-battles'
 /** where a guest's made-up name is kept (this device) */
 const GUEST_NAME_KEY = 'minebuild.guestName'
 /** this browser's guest secrets (a guest's multiplayer progress): one for each tab open at once */

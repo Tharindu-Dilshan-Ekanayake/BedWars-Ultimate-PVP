@@ -6,7 +6,7 @@ import { WorldClock } from './clock'
 import { boxity, HOSTING_ID } from '../bloxity'
 import { getBloxityEnv } from '../bloxity/env'
 import { localServerUrl } from './api'
-import { LOBBY_ROOM } from '../../../server/src/sim/modes.ts'
+import { LOBBY_ROOM, PIN_LEN, PIN_NEEDED, PIN_WRONG, PRIVATE_ROOM } from '../../../server/src/sim/modes.ts'
 
 import type { InvOp, InvSnapshot } from '../../../server/src/sim/inventory.ts'
 
@@ -15,6 +15,16 @@ import type { InvOp, InvSnapshot } from '../../../server/src/sim/inventory.ts'
  * (warmJoin) beside the engine, not in the first one.
  */
 const colyseusClient = async () => (await import('@colyseus/sdk')).Client
+
+/** a join a private room refused for its PIN: 'needed' (none given), 'wrong'; '' any other failure */
+export const pinError = (e: unknown): 'needed' | 'wrong' | '' => {
+  const m = String((e as Error)?.message ?? e)
+  return m.includes(PIN_WRONG) ? 'wrong' : m.includes(PIN_NEEDED) ? 'needed' : ''
+}
+/** a room the lobby menu's Join found: does it ask for a PIN, and was the PIN typed right (when one was asked) */
+export type FoundRoom = { pin: boolean; pinOk?: boolean }
+/** what join() goes into: a room kind (one waiting, or a new one), a room by its code (and PIN), or a new private room */
+export type JoinTarget = string | { code: string; pin?: string } | { create: { team: number; teams: number; bots: boolean } }
 export const preloadMultiplayer = () => void import('@colyseus/sdk').catch(() => {})
 
 /**
@@ -65,6 +75,9 @@ export type WorldSnapshot = {
   seed: number
   /** world generation version (GEN_BEDWARS: the BedWars map) */
   gen: number
+  /** the BedWars map (sim/bedwars.ts BW_MAPS) and its layout (4 or 8 islands) */
+  map: number
+  layout: number
   time: number
   welcome: Welcome | null
 }
@@ -82,6 +95,14 @@ const RESOLVE_BACKOFF = [1000, 2000, 4000, 8000, 8000, 8000, 8000, 8000, 8000]
 const direction = new THREE.Vector3()
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+/** a new private room's PIN (sim/modes.ts PIN_LEN digits) */
+const randomPin = () => {
+  const d = new Uint8Array(PIN_LEN)
+  crypto.getRandomValues(d)
+  let s = ''
+  for (const b of d) s += String(b % 10)
+  return s
+}
 
 export default class Network {
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
@@ -138,12 +159,22 @@ export default class Network {
   /** edits of the chunks we asked for (packChunkSet buffer) */
   onChunkEdits?: (buf: Uint8Array) => void
   /** connected again after a drop / sign-in: the world must be streamed again (edits may have changed) */
-  onReattach?: (seed: number, gen: number) => void
+  onReattach?: (seed: number, gen: number, map: number, layout: number) => void
   /** someone else came into the room (a bloop: audio/effects.ts) */
   onJoined?: () => void
 
   /** the lobby menu's Join: the server's answer to 'find_room', by code */
-  private findWaiters = new Map<string, (found: boolean) => void>()
+  private findWaiters = new Map<string, (found: FoundRoom | null) => void>()
+  /** the private room's PIN this player came in with (or made it with): a rejoin by its id sends it again */
+  private roomPin = ''
+  /** the page's ?roomId= is a private room that asked for its PIN: its code (the lobby menu asks for it) */
+  private pinWanted = ''
+  /** the code of a private room the page's link named, which wants its PIN (once; '' none) */
+  takePinWanted() {
+    const c = this.pinWanted
+    this.pinWanted = ''
+    return c
+  }
   /** chest_open requests waiting for the server's answer, by chest key */
   private chestWaiters = new Map<string, (slots: unknown[] | null) => void>()
   private welcomeWaiter: ((w: Welcome) => void) | null = null
@@ -177,9 +208,16 @@ export default class Network {
   private roomIdUsed = false
 
   /** Join options: the Boxity token (verified on the server), who the player is and how they look (ids only); the room is whichever match is waiting */
-  private joinOptions(): { token?: string; guestName: string; guestKey?: string; equipped: unknown; proportions: unknown } {
+  private joinOptions(): { token?: string; guestName: string; guestKey?: string; equipped: unknown; proportions: unknown; pin?: string } {
     const guest = boxity.getGuest()
-    return { token: boxity.getToken() ?? undefined, guestName: guest?.username || boxity.guestName(), ...(this.guestKey ? { guestKey: this.guestKey } : {}), equipped: boxity.getEquipped(), proportions: boxity.getProportions() }
+    return {
+      token: boxity.getToken() ?? undefined,
+      guestName: guest?.username || boxity.guestName(),
+      ...(this.guestKey ? { guestKey: this.guestKey } : {}),
+      equipped: boxity.getEquipped(),
+      proportions: boxity.getProportions(),
+      ...(this.roomPin ? { pin: this.roomPin } : {})
+    }
   }
 
   /** players online in the current match */
@@ -191,13 +229,15 @@ export default class Network {
    * Join a room of kind `roomName` (one waiting for players, or a new one) on the pod the player is on, else
    * resolve a fresh endpoint through the Boxity matchmaker. A NEW Client per endpoint: each is pinned to one pod.
    */
-  private async joinViaMatchmaker(options: ReturnType<Network['joinOptions']>, roomName: string) {
+  private async joinViaMatchmaker(options: ReturnType<Network['joinOptions']>, roomName: string, how: 'joinOrCreate' | 'create' = 'joinOrCreate') {
     const sdk = boxity.sdk
     if (!sdk) throw new Error('Boxity SDK missing; cannot reach the matchmaker')
+    // (a private room is never matchmade: a dropped player who cannot get back in goes to the lobby)
+    if (roomName === PRIVATE_ROOM && how === 'joinOrCreate') roomName = LOBBY_ROOM
     // (the lobby to a match and back: the same server)
     if (this.endpoint) {
       try {
-        return await new (await colyseusClient())(this.endpoint).joinOrCreate(roomName, options)
+        return await new (await colyseusClient())(this.endpoint)[how](roomName, options)
       } catch (e) {
         console.warn('[multiplayer] the last server did not take the join, resolving another', e)
         this.endpoint = ''
@@ -211,8 +251,8 @@ export default class Network {
         const early = takeEarlyEndpoint()
         const { endpoint } = await (early ? early.catch(() => sdk.net.resolveEndpoint(HOSTING_ID)) : sdk.net.resolveEndpoint(HOSTING_ID))
         this.relayRoomId = endpoint.split('/').pop() || ''
-        // joinOrCreate: a room of that kind waiting for players, or a new one
-        const room = await new (await colyseusClient())(endpoint).joinOrCreate(roomName, options)
+        // joinOrCreate: a room of that kind waiting for players, or a new one (create: always a new one)
+        const room = await new (await colyseusClient())(endpoint)[how](roomName, options)
         this.endpoint = endpoint
         return room
       } catch (e) {
@@ -257,27 +297,29 @@ export default class Network {
    * room the player is in asks its matchmaker), then, on the platform, Boxity's room directory (the
    * rooms of every server still open to come in).
    */
-  async findRoom(code: string): Promise<boolean> {
+  async findRoom(code: string, pin = ''): Promise<FoundRoom | null> {
     const room = this.room
     if (room) {
-      const here = await new Promise<boolean>(resolve => {
+      const here = await new Promise<FoundRoom | null>(resolve => {
         const t = setTimeout(() => {
           this.findWaiters.delete(code)
-          resolve(false)
+          resolve(null)
         }, 3000)
-        this.findWaiters.set(code, ok => {
+        this.findWaiters.set(code, found => {
           clearTimeout(t)
-          resolve(ok)
+          resolve(found)
         })
-        room.send('find_room', { code })
+        room.send('find_room', pin ? { code, pin } : { code })
       })
-      if (here) return true
+      if (here) return here
     }
-    if (!HOSTING_ID) return false
+    if (!HOSTING_ID) return null
     try {
-      return !!(await this.directoryEntry(code))?.joinUrl
+      // (another server's room: whether it asks for a PIN, if the directory says; a wrong PIN shows on joining)
+      const entry = (await this.directoryEntry(code)) as { joinUrl?: string; name?: string; metadata?: { pin?: unknown; publicName?: unknown } } | null
+      return entry?.joinUrl ? { pin: !!entry.metadata?.pin || /🔒/.test(String(entry.metadata?.publicName ?? entry.name ?? '')) } : null
     } catch {
-      return false
+      return null
     }
   }
 
@@ -287,8 +329,9 @@ export default class Network {
     if (this.endpoint)
       try {
         return await new (await colyseusClient())(this.endpoint).joinById(code, options)
-      } catch {
-        // (not on this server: the directory says where)
+      } catch (e) {
+        // (not on this server: the directory says where; a PIN refused: it was here)
+        if (pinError(e)) throw e
       }
     return this.joinByRoomId(code, options)
   }
@@ -298,12 +341,15 @@ export default class Network {
    * ({ code }), and return its seed, generation and the server's welcome. The page's ?roomId= wins on its
    * first join (any kind of room).
    */
-  join = async (target: string | { code: string } = LOBBY_ROOM): Promise<WorldSnapshot> => {
+  join = async (target: JoinTarget = LOBBY_ROOM): Promise<WorldSnapshot> => {
     const roomName = typeof target === 'string' ? target : LOBBY_ROOM
     // the matchmaker and the player's identity are the SDK's: it may still be on its way (the menu waits
     // for it 1.5 s at most, main.ts)
     await boxity.ready
     this.guestKey = await boxity.guestKey()
+    // the PIN goes only to the private room it is for (a new one: a PIN made here, which its maker shares)
+    const create = typeof target === 'object' && 'create' in target ? target.create : null
+    this.roomPin = create ? randomPin() : typeof target === 'object' && 'code' in target ? (target.pin ?? '') : ''
     const options = this.joinOptions()
     let room: Room | null = null
 
@@ -315,16 +361,22 @@ export default class Network {
       try {
         room = await this.joinByRoomId(wantedRoom, options)
       } catch (e) {
+        // (a private room: the lobby menu asks for its PIN)
+        if (pinError(e)) this.pinWanted = wantedRoom
         console.warn('[multiplayer] ?roomId= join failed, falling back to matchmaking', e)
       }
     }
-    if (!room && typeof target !== 'string') room = await this.joinCode(target.code, options)
+    if (!room && create) {
+      const opts = { ...options, team: create.team, teams: create.teams, bots: create.bots }
+      room = HOSTING_ID ? await this.joinViaMatchmaker(opts, PRIVATE_ROOM, 'create') : await new (await colyseusClient())(localServerUrl()).create(PRIVATE_ROOM, opts)
+    }
+    if (!room && typeof target === 'object' && 'code' in target) room = await this.joinCode(target.code, options)
     room ??= HOSTING_ID ? await this.joinViaMatchmaker(options, roomName) : await new (await colyseusClient())(localServerUrl()).joinOrCreate(roomName, options)
 
     const welcome = this.waitWelcome()
     await this.attach(room, options.token ?? null)
     const s = room.state
-    return { seed: s.seed, gen: s.gen || 1, time: s.time ?? 0, welcome: await welcome }
+    return { seed: s.seed, gen: s.gen || 1, map: s.map || 0, layout: s.layout || 4, time: s.time ?? 0, welcome: await welcome }
   }
 
   /** resolves with the server's welcome (or null after 4 s) */
@@ -381,11 +433,11 @@ export default class Network {
       } else this.onChest?.(m.key, m.slots)
     })
     room.onMessage('welcome', (w: Welcome) => this.welcomeWaiter?.(w))
-    room.onMessage('room_found', (m: { code?: string; ok?: boolean }) => {
+    room.onMessage('room_found', (m: { code?: string; ok?: boolean; pin?: boolean; pinOk?: boolean }) => {
       const waiter = m?.code ? this.findWaiters.get(m.code) : undefined
       if (!waiter || !m.code) return
       this.findWaiters.delete(m.code)
-      waiter(!!m.ok)
+      waiter(m.ok ? { pin: !!m.pin, ...(typeof m.pinOk === 'boolean' ? { pinOk: m.pinOk } : {}) } : null)
     })
     this.onAttach?.()
     this.heardTime = room.state.time ?? 0
@@ -434,11 +486,13 @@ export default class Network {
   private async rejoinAfterDrop(lastRoomId: string, roomName: string) {
     try {
       // the same room first (a match keeps a dropped player's place for a while), else a new one of its kind
+      // (a private room: none; the connect screen leads back to the lobby)
       const options = this.joinOptions()
-      const room = lastRoomId ? await this.joinByRoomId(lastRoomId, options).catch(() => this.joinViaMatchmaker(options, roomName)) : await this.joinViaMatchmaker(options, roomName)
+      const again = (e?: unknown) => (roomName === PRIVATE_ROOM ? Promise.reject(e ?? new Error('private room gone')) : this.joinViaMatchmaker(options, roomName))
+      const room = lastRoomId ? await this.joinByRoomId(lastRoomId, options).catch(again) : await again()
       await this.attach(room, this.joinOptions().token ?? null)
       this.last.x = NaN
-      this.onReattach?.(room.state.seed, room.state.gen || 1)
+      this.onReattach?.(room.state.seed, room.state.gen || 1, room.state.map || 0, room.state.layout || 4)
     } catch (e) {
       console.error('[multiplayer] rejoin failed', e)
       this.onDisconnect && this.onDisconnect()
@@ -476,21 +530,23 @@ export default class Network {
       } else if (!HOSTING_ID) {
         next = await new (await colyseusClient())(localServerUrl()).joinById(roomId, options)
       } else {
-        next = await this.joinViaMatchmaker(options, room.name)
+        // (a private room by its id: never a new one)
+        next = room.name === PRIVATE_ROOM ? await this.joinByRoomId(roomId, options) : await this.joinViaMatchmaker(options, room.name)
       }
       await this.attach(next, options.token ?? null)
       this.last.x = NaN
-      this.onReattach?.(next.state.seed, next.state.gen || 1)
+      this.onReattach?.(next.state.seed, next.state.gen || 1, next.state.map || 0, next.state.layout || 4)
     } catch (e) {
       console.warn('[multiplayer] rejoin with new identity failed, matchmaking again', e)
       try {
         const options = this.joinOptions()
+        if (room.name === PRIVATE_ROOM) throw e
         const next = HOSTING_ID
           ? await this.joinViaMatchmaker(options, room.name)
           : await new (await colyseusClient())(localServerUrl()).joinOrCreate(room.name, options)
         await this.attach(next, options.token ?? null)
         this.last.x = NaN
-        this.onReattach?.(next.state.seed, next.state.gen || 1)
+        this.onReattach?.(next.state.seed, next.state.gen || 1, next.state.map || 0, next.state.layout || 4)
       } catch (e2) {
         console.error('[multiplayer] could not reconnect', e2)
         this.onDisconnect && this.onDisconnect()

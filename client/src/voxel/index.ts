@@ -25,7 +25,7 @@ import { SECTIONS, SectionCuller } from './sections'
 import { REGION, applyWrite, regionKeyOf, type PatchMsg, type RegionMsg, type VertexArrays } from './regions'
 import { atlasInWorker, cutoutTiles } from './atlas'
 import { GEN_BEDWARS, GEN_LOBBY } from '../../../server/src/sim/gens.ts'
-import { bwChunkUsed } from '../../../server/src/sim/bedwars.ts'
+import { bwChunkUsed, bwLayout } from '../../../server/src/sim/bedwars.ts'
 import { lobbyChunkUsed } from '../../../server/src/sim/lobby.ts'
 
 /** ask the server again for chunk edits that did not arrive in this time (ms) */
@@ -202,16 +202,24 @@ export default class VoxelTerrain {
   get genVersion() {
     return this.world.genVersion
   }
+  /** the BedWars map (sim/bedwars.ts BW_MAPS) and its layout (4 or 8 islands) */
+  get genMap() {
+    return this.world.gen.map ?? 0
+  }
+  get genLayout() {
+    return bwLayout(this.world.gen.layout)
+  }
 
   /**
    * Start a world: seed + existing edits (a single player save), or remote = edits stream from the
-   * server. `version`: its world generation version (saved with the world; old worlds are 1).
+   * server. `version`: its world generation version (saved with the world; old worlds are 1); `map`: the
+   * BedWars map; `layout`: its islands (4 or 8).
    */
-  newWorld(seed: number, edits: Iterable<[string, number]> = [], remote = false, version = 1) {
+  newWorld(seed: number, edits: Iterable<[string, number]> = [], remote = false, version = 1, map = 0, layout = 4) {
     this.clearMeshes()
     this.gen++
     this.inMap = version === GEN_BEDWARS ? bwChunkUsed : version === GEN_LOBBY ? lobbyChunkUsed : null
-    this.world = new VoxelWorld(seed, { gen: { version } })
+    this.world = new VoxelWorld(seed, { gen: { version, map, layout } })
     this.world.loadEdits(edits)
     this.remote = remote
     this.known.clear()
@@ -219,7 +227,7 @@ export default class VoxelTerrain {
     this.requested.clear()
     // (the worker painting the atlas: it has the cutout tiles itself, by the time it reads this)
     const cut = atlasInWorker() ? undefined : cutoutTiles()
-    this.worker.postMessage({ type: 'init', seed, gen: this.gen, version, cut, grass: this.showGrass, flowers: this.flowers3d, lod: this.lodChunks })
+    this.worker.postMessage({ type: 'init', seed, gen: this.gen, version, map, layout, cut, grass: this.showGrass, flowers: this.flowers3d, lod: this.lodChunks })
     this.centreX = this.centreZ = NaN
     this.active = true
   }

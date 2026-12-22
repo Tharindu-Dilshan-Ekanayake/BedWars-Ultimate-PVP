@@ -19,40 +19,44 @@ import { options, type ChangeSource, type OptionKey, type Options } from './opti
 import { terrainUniforms } from '../voxel/material'
 import { isMobile, onTouchMode } from '../utils'
 import * as THREE from 'three'
-import Network, { CLOSE_AFK, CLOSE_REPLACED } from '../network'
+import Network, { CLOSE_AFK, CLOSE_REPLACED, pinError, type JoinTarget } from '../network'
 import VoxelTerrain from '../voxel'
 import GameWorld from '../world'
 import { boxity, type SettingKey } from '../bloxity'
 import { DEFAULT_GRAPHICS, quality, qualityFromSetting } from '../bloxity/quality'
 import {
+  BW_MAPS,
+  BW_MAP_CSS,
   BW_VIEW_CHUNKS,
   CURRENCIES,
   CURRENCY_CSS,
   CURRENCY_NAME,
   DIAMOND_EVERY,
-  DIAMOND_GENS,
   JADE_EVERY,
   JADE_GENS,
   SHOP,
   SHOP_TABS,
   SPECTATE_SPOT,
-  TEAMS,
+  TEAM_LOOKS,
   UPGRADES,
   UPGRADE_COST,
   VOID_Y,
   WAIT_SPOT,
+  bwDiamondGens,
+  bwLayout,
   shopItem,
   shopRefusal,
   teamDef,
   upgradePrice
 } from '../../../server/src/sim/bedwars.ts'
 import { LOBBY_SPAWN, LOBBY_VIEW_CHUNKS, LOBBY_VOID_Y, LOBBY_Y, lobbyPortalAt } from '../../../server/src/sim/lobby.ts'
-import { LOBBY_ROOM, MODES, modeById, type ModeDef } from '../../../server/src/sim/modes.ts'
+import { LOBBY_ROOM, MODES, PRIVATE_ROOM, PRIVATE_TYPES, modeById, type ModeDef } from '../../../server/src/sim/modes.ts'
 import LobbyDecor from './lobby'
 import ModeMenu from './modeMenu'
 import { GEN_LOBBY } from '../../../server/src/sim/gens.ts'
 import type BedWarsHud from './bedwars'
 import type { BwHost, BwSoundKind } from './bedwars'
+import type { BwFx } from '../../../server/src/sim/bedwars.ts'
 import type { EffectName } from '../audio/effects'
 import { bootDone, bootStep } from '../boot'
 import { LOAD_LOGO, LOAD_SCENE, LOAD_SKY } from './loadScene'
@@ -79,7 +83,10 @@ const menuWide = typeof matchMedia === 'function' ? matchMedia('(min-width: 960p
 /** BedWars: health comes back half a heart this often (s); hunger never runs down there */
 const BW_HEAL_EVERY = 2.5
 /** BedWars: name tags in the team's colour (index: team id) */
-const TEAM_COLORS: readonly string[] = ['#fff', ...TEAMS.map(t => t.css)]
+const TEAM_COLORS: readonly string[] = ['#fff', ...TEAM_LOOKS.map(t => t.css)]
+/** BedWars' waiting room: (x, y, z) (feet) is in it; a player put there comes in falling from this high over it */
+const inWaitRoom = (x: number, y: number, z: number) => Math.abs(y - WAIT_SPOT.y) < 0.6 && Math.abs(x - WAIT_SPOT.x) < 7 && Math.abs(z - WAIT_SPOT.z) < 7
+const WAIT_DROP = 14
 /** BedWars: the match's sounds, made of the game's own */
 const BW_SOUNDS: Record<BwSoundKind, EffectName> = {
   bed: 'horn',
@@ -226,7 +233,8 @@ export default class UI {
     // ---- the lobby's menu (ui/modeMenu.ts): match types, Play, Join by a room's code
     this.modeMenu = new ModeMenu({
       play: mode => this.playMode(mode),
-      join: code => this.joinByCode(code),
+      join: (code, pin) => this.joinByCode(code, pin),
+      create: (team, teams, bots) => this.createPrivate(team, teams, bots),
       walk: () => this.walkLobby(),
       options: () => this.optionsScreen.open(),
       busy: () => this.optionsScreen.isOpen || this.entering || this.joining
@@ -390,6 +398,11 @@ export default class UI {
       }
       if (e.key === 'Escape') this.closeScreens()
       if (acts.includes('fullscreen') && this.playing) this.setFullscreen(!this.isFullscreen())
+      // a private room's panel (code, PIN, the host's settings and Start)
+      if (acts.includes('room') && this.bwHud?.hasRoom && (inWorld || this.bwHud.isRoomOpen)) {
+        if (this.bwHud.isRoomOpen) this.bwHud.closeRoom()
+        else if (!this.anyScreenOpen()) this.bwHud.openRoom()
+      }
     })
 
 
@@ -510,6 +523,8 @@ export default class UI {
 
   /** put the player into the loaded world (terrain already started); title: the room's name for the entering screen */
   private enterWorld(pos: Spawn, spawn: Spawn, title: string) {
+    // (the menu's camera was out: it is the player's eyes again in the new world)
+    this.orbiting = false
     // the land round the player is made and drawn behind the entering screen (up already when the world
     // was chosen on this device; a multiplayer world: from here)
     this.enterScreen.show(title)
@@ -531,7 +546,7 @@ export default class UI {
    * on the server the player is on) and stand in its world. The room's world says what it is (the page's
    * ?roomId= may name another kind on the first join).
    */
-  private async joinRoom(target: string | { code: string }): Promise<'joined' | 'failed'> {
+  private async joinRoom(target: JoinTarget): Promise<'joined' | 'failed'> {
     if (this.joining || this.playing) return 'failed'
     this.joining = true
     this.say('Connecting...')
@@ -543,15 +558,22 @@ export default class UI {
       const lobbyGen = snap.gen === GEN_LOBBY
       // (the server always says; the plaza or the waiting room otherwise)
       const spawn = w?.spawn ?? (lobbyGen ? { ...LOBBY_SPAWN } : { ...WAIT_SPOT })
-      const mode = MODES.find(m => m.room === this.network.room?.name)
-      const title = lobbyGen ? 'Lobby' : mode ? `BedWars · ${mode.name}` : 'BedWars'
+      const kind = this.network.room?.name
+      const mode = MODES.find(m => m.room === kind)
+      const title = lobbyGen ? 'Lobby' : kind === PRIVATE_ROOM ? 'Private Room' : mode ? `Bed Battles · ${mode.name}` : 'Bed Battles'
       this.world.stop()
-      this.terrain.newWorld(snap.seed, [], true, snap.gen)
-      this.enterWorld(w?.pos ?? spawn, spawn, title)
+      this.terrain.newWorld(snap.seed, [], true, snap.gen, snap.map, snap.layout)
+      // (a hint from the place left, such as the lobby's "walk into a portal", is not true here)
+      this.toastEl.classList.remove('show')
+      this.toastUntil = 0
+      const pos = w?.pos ?? spawn
+      this.enterWorld(pos, spawn, title)
       performance.mark('mb:room')
       // (the room's world: the BedWars map, or the lobby)
       const bw = this.world.bedwars
       const lobby = this.world.lobby
+      // (a match's waiting room: in falling from the sky once the land is drawn)
+      if (bw && inWaitRoom(pos.x, pos.y, pos.z)) this.control.dropIn(WAIT_DROP)
       // BedWars: a fall off the islands is death (watchers: back over the middle); the lobby: back on the
       // plaza, unhurt. Hunger stays full and health comes back by itself
       this.control.voidSpot = bw ? SPECTATE_SPOT : lobby ? LOBBY_SPAWN : null
@@ -572,8 +594,17 @@ export default class UI {
       // the lobby: its menu (the mouse out of the game); a match: the mouse in it
       if (lobby) this.openModeMenu()
       else !isMobile && this.control.control.lock()
+      // (the page's link was a private room's, which asked for its PIN: the menu's Join asks for it)
+      const wantsPin = this.network.takePinWanted()
+      if (lobby && wantsPin) this.modeMenu.askPin(wantsPin, "This room is private: type its PIN (ask its host)")
       return 'joined'
     } catch (e) {
+      // a private room refused the PIN: joinCodeOrBack goes back to the lobby, its menu asking again
+      const pe = pinError(e)
+      if (pe) {
+        this.pinRefused = pe === 'wrong' ? 'Wrong PIN' : 'This room is private: type its PIN'
+        return 'failed'
+      }
       console.error('[multiplayer] could not connect', e)
       this.fail('Could not reach the server.', true)
       return 'failed'
@@ -622,7 +653,7 @@ export default class UI {
    * (walked into a portal, or a match sent everyone back: no click to come back in). A failure: the connect
    * screen says why.
    */
-  private async enter(way: () => Promise<'joined' | 'failed'>, title = 'BedWars', keepLock = false) {
+  private async enter(way: () => Promise<'joined' | 'failed'>, title = 'Bed Battles', keepLock = false) {
     if (this.entering || this.joining) return
     // out of the room played (another one is joined)
     if (this.playing) {
@@ -669,12 +700,12 @@ export default class UI {
 
   // ------------------------------------------------------------ the lobby
 
-  /** the lobby's veils and portal names (ui/lobby.ts): while in the lobby */
+  /** the lobby's veils and the boards over its portals (ui/lobby.ts): while in the lobby */
   private lobbyDecor: LobbyDecor | null = null
   private lastFrame = performance.now()
   private showLobby() {
     this.lobbyDecor?.dispose()
-    this.lobbyDecor = new LobbyDecor(this.world.scene, this.world.bwLabels())
+    this.lobbyDecor = new LobbyDecor(this.world.scene)
   }
   /** the lobby's menu up: the mouse out of the game (a match that ended kept it in) */
   private openModeMenu() {
@@ -686,19 +717,57 @@ export default class UI {
     if (this.entering || this.joining || !this.world.lobby) return
     this.modeMenu.hide()
     !isMobile && this.control.control.lock()
-    void this.enter(() => this.joinMatch(mode), `BedWars · ${mode.name}`, true)
+    void this.enter(() => this.joinMatch(mode), `Bed Battles · ${mode.name}`, true)
   }
-  /** the lobby menu's Join: the room with this code if it takes one more (null: on the way), else why not */
-  private async joinByCode(code: string): Promise<string | null> {
-    if (this.entering || this.joining) return 'Already on the way to a room'
-    if (code === this.network.room?.roomId) return 'You are in this room already'
-    if (!(await this.network.findRoom(code))) return `No room with the code ${code} has a free seat`
+  /**
+   * The lobby menu's Join: the room with this code if it takes one more (null: on the way), else why not.
+   * A private room: its PIN first (pin: ask for it), checked by the room before the lobby is left.
+   */
+  private async joinByCode(code: string, pin: string): Promise<{ why: string; pin?: boolean } | null> {
+    if (this.entering || this.joining) return { why: 'Already on the way to a room' }
+    if (code === this.network.room?.roomId) return { why: 'You are in this room already' }
+    const found = await this.network.findRoom(code, pin)
+    if (!found) return { why: `No room with the code ${code} has a free seat` }
+    if (found.pin && !pin) return { why: 'This room is private: type its PIN (ask its host)', pin: true }
+    if (found.pin && found.pinOk === false) return { why: 'Wrong PIN', pin: true }
     // (left the lobby meanwhile)
     if (!this.world.lobby || !this.modeMenu.isOpen) return null
     this.modeMenu.hide()
     !isMobile && this.control.control.lock()
-    void this.enter(() => this.joinRoom({ code }), `Room ${code}`, true)
+    void this.enter(() => this.joinCodeOrBack(code, found.pin ? pin : ''), found.pin ? 'Private Room' : `Room ${code}`, true)
     return null
+  }
+  /** why a private room refused the last join ('' none) */
+  private pinRefused = ''
+  /**
+   * Into the room with this code; a private room that refuses the PIN (another server's, whose PIN could not
+   * be checked from the lobby) sends the player back to the lobby, its menu asking for the PIN again
+   */
+  private async joinCodeOrBack(code: string, pin: string): Promise<'joined' | 'failed'> {
+    this.pinRefused = ''
+    void this.loadBedwars()
+    const r = await this.joinRoom({ code, pin })
+    const why = this.pinRefused
+    if (r === 'joined' || !why) return r
+    this.pinRefused = ''
+    const back = await this.joinRoom(LOBBY_ROOM)
+    if (back === 'joined') this.modeMenu.askPin(code, why)
+    return back
+  }
+  /** the lobby menu's Create Room: a new private room (its PIN made here), the player its host */
+  private createPrivate(team: number, teams: number, bots: boolean) {
+    if (this.entering || this.joining || !this.world.lobby) return
+    this.modeMenu.hide()
+    !isMobile && this.control.control.lock()
+    void this.enter(
+      () => {
+        this.say('Making your private room...')
+        void this.loadBedwars()
+        return this.joinRoom({ create: { team, teams, bots } })
+      },
+      'Private Room',
+      true
+    )
   }
   /** the lobby menu's Walk Around: into the lobby (its portals lead to the matches too) */
   private walkLobby() {
@@ -712,9 +781,10 @@ export default class UI {
   private countsIn = 0
   /** the camera is out circling the island (the lobby menu): back to the player's eyes once it closes */
   private orbiting = false
-  /** main.ts: the lobby menu's camera is out (no hand drawn) */
+  /** main.ts: the lobby menu's camera is out (no hand drawn). (Only while the menu is open: a match joined
+   *  straight from the menu left the flag up, and the hand and its sword never showed in that match.) */
   get menuView() {
-    return this.orbiting
+    return this.orbiting && this.modeMenu.isOpen
   }
   /**
    * Once a frame in the lobby: the veils shimmer, and feet in a portal go to a match of its type. Plain
@@ -748,8 +818,10 @@ export default class UI {
     const i = lobbyPortalAt(b.x, b.y, b.z)
     if (i < 0) return
     const mode = MODES[i]
-    void this.enter(() => this.joinMatch(mode), `BedWars · ${mode.name}`, true)
+    void this.enter(() => this.joinMatch(mode), `Bed Battles · ${mode.name}`, true)
   }
+  /** BedWars' funny moments (main.ts draws them: particles, comic words, a sound) */
+  onBwFx: ((f: BwFx, x: number, y: number, z: number) => void) | null = null
   /** the BedWars screens (ui/bedwars: loaded when first needed) */
   private bwHud: BedWarsHud | null = null
   private bwLoad: Promise<BedWarsHud> | null = null
@@ -770,16 +842,20 @@ export default class UI {
   private bwHost(): BwHost {
     const c = this.control
     return {
-      rules: { CURRENCIES, CURRENCY_CSS, CURRENCY_NAME, SHOP, SHOP_TABS, shopItem, shopRefusal, teamDef, UPGRADES, UPGRADE_COST, upgradePrice, DIAMOND_GENS, JADE_GENS, DIAMOND_EVERY, JADE_EVERY },
+      rules: { CURRENCIES, CURRENCY_CSS, CURRENCY_NAME, SHOP, SHOP_TABS, shopItem, shopRefusal, teamDef, UPGRADES, UPGRADE_COST, upgradePrice, bwDiamondGens, bwLayout, JADE_GENS, DIAMOND_EVERY, JADE_EVERY, BW_MAPS, BW_MAP_CSS },
       respawn: (x, y, z, yaw) => {
         c.setFlying(false)
         c.voidKillY = VOID_Y
         c.respawn(x, y, z)
+        if (inWaitRoom(x, y, z)) c.dropIn(WAIT_DROP)
         if (yaw !== undefined) c.face(yaw)
+        this.world.bwWatching = false
         this.world.bwRevived()
         this.crossHair.classList.remove('hidden')
       },
+      // watching: flying, nobody sees them (the server keeps them a ghost) and they see no hand of their own
       spectate: (x, y, z) => {
+        this.world.bwWatching = true
         c.voidKillY = null
         c.respawn(x, y, z)
         c.setFlying(true)
@@ -789,14 +865,23 @@ export default class UI {
       // a warp pearl landed: there at once (the land round is in: the whole map is)
       warp: (x, y, z) => c.teleport(x, y, z),
       resync: () => this.terrain.resync(),
+      // (another map: made new here from the start, the land streams in round the waiting room)
+      newMap: (map, layout) => {
+        if (map !== this.terrain.genMap || layout !== this.terrain.genLayout) this.terrain.newWorld(this.terrain.seed, [], true, this.terrain.genVersion, map, layout)
+      },
       buy: i => this.network.room?.send('bw_buy', { i }),
+      start: () => this.network.room?.send('bw_start', {}),
+      roomSettings: (team, teams, bots, map) => this.network.room?.send('bw_priv', { team, teams, bots, map }),
+      sizes: PRIVATE_TYPES.map(m => ({ team: m.team, teams: m.teams, name: m.name, css: m.css })),
       upgrade: id => this.network.room?.send('bw_up', { u: id }),
       labels: () => this.world.bwLabels(),
+      signs: layout => this.world.showSigns(layout),
       setInPlay: (team, inPlay) => {
         this.world.bwTeam = team
         this.world.bwInPlay = inPlay
       },
       sound: k => c.audio.playEffect(BW_SOUNDS[k]),
+      fx: (f, x, y, z) => this.onBwFx?.(f, x, y, z),
       count: id => c.inventory.count(id),
       onInventory: cb => void c.inventory.onChange(cb),
       icon: id => getItem(id)?.icon ?? '',
@@ -921,7 +1006,8 @@ export default class UI {
       this.chat.isOpen ||
       this.inventoryScreen.isOpen ||
       this.chestScreen.isOpen ||
-      !!this.bwHud?.isShopOpen
+      !!this.bwHud?.isShopOpen ||
+      !!this.bwHud?.isRoomOpen
     )
   }
 
@@ -930,6 +1016,7 @@ export default class UI {
     this.inventoryScreen.close()
     this.chestScreen.close()
     this.bwHud?.closeShop()
+    this.bwHud?.closeRoom()
   }
 
   /** a short message above the hotbar */
@@ -1073,6 +1160,7 @@ export default class UI {
       this.bwHud?.reset()
       this.world.bwTeam = 0
       this.world.bwInPlay = false
+      this.world.bwWatching = false
       this.control.voidKillY = null
       this.control.survival.peaceful = false
       this.control.survival.healEvery = null

@@ -1,7 +1,7 @@
 ---
-gameSlug: build-a-fort
-displayName: Build A Fort
-hostingId: build-a-fort
+gameSlug: bed-battles
+displayName: Bed Battles
+hostingId: bed-battles
 canDie: false
 hasScore: false
 gameplayAds: false
@@ -29,13 +29,31 @@ the design changes.
   (empty sky, an invisible wall at the edge). The whole lobby and ground are
   always in view, with every player's real avatar (also on Low graphics). The
   build is saved with the room's world.
-- **Rooms and friends** - Quick Play fills public rooms; "With Friends" makes a
-  private room and its Invite panel lists the player's Boxity friends
-  (`social.inviteFriend`) and the room code. Exit / leave buttons are Boxity's
-  own menu (top left: the game puts nothing there). Public rooms are reported
-  to the matchmaker every 2 s
+- **Rooms and friends** - six match types: Solo, Doubles, 3v3v3v3 and 4v4v4v4
+  on four islands, Solo 8 and Doubles 8 on eight islands round a bigger middle
+  ([sim/modes.ts](server/src/sim/modes.ts), `layout` 4 or 8 in
+  [sim/bedwars.ts](server/src/sim/bedwars.ts)). The title page (logo "BED
+  BATTLES") and its Play fill a public match of the picked type; Quick Play (or
+  Q) goes where most players wait (lobby counts `<type>_w`), else to a random
+  type; Private Room makes a room with a 5-letter code and a 4-digit
+  PIN (the host picks the team size and the bots, and starts the match). Exit /
+  leave buttons are Boxity's own menu (top left: the game puts nothing there).
+  Every room (lobbies, matches waiting or running, private rooms with a lock
+  in the name and no PIN in the data) is reported to the matchmaker every 2 s
   ([legion-room-reporter.ts](server/src/legion-room-reporter.ts), needs
   `MATCHMAKER_REPORT_URL`, `BLOXITY_REPORT_TOKEN`, `BLOXITY_GAME_ID`).
+- **Maps** - four BedWars maps with the same islands and spots, made of
+  different blocks: Sky Gardens, Candy Clouds, Frost Peaks, Desert Ruins
+  (`THEMES`, `BW_MAPS` in [sim/bedwars.ts](server/src/sim/bedwars.ts)). A room
+  picks one at random and a new one for every match; a private room's host may
+  pick one (room state `map`, message `{ k: 'map' }`, the browser remakes the
+  world). The map's name is on the scoreboard and in the room's listing.
+- **Funny moments** - comic words over hits, fireball bursts, poofs, broken
+  beds and final kills ([fx/comic.ts](client/src/fx/comic.ts)); confetti,
+  feathers, fire and smoke from the particle pool (none on Low); a clown horn
+  and a party popper (`audio/effects.ts`). The server says where (`{ k: 'fx' }`).
+  The shop's Fireball (item id `blast_orb`) flies with embers and throws
+  players up (the fireball jump).
 - **Chat** - embedded in Boxity, the platform's chat is used (`enable_chat`
   setting); the game's own chat box is only for the game outside Boxity.
 - **Emotes and walks** - both registered; a player's equipped walk plays on
@@ -67,7 +85,7 @@ the design changes.
 | Nature: tree shapes, growth (crops, stems, bushes, reeds, saplings), bone meal, stripping, leaf decay, trampling, support rules | `server/src/sim/trees.ts`, `sim/session.ts` (growCrops, growOnce, useOn, leavesLostLog, trample), `sim/blocks.ts` (canStand, useAction); world generation `sim/worldgen.ts` |
 | First-person hand (avatar arm + held item) | `client/src/hand/index.ts`; arm from `client/src/bloxity/avatar.ts` (RemoteAvatar); wired in `client/src/main.ts` |
 | Building families (stairs, slabs, walls, fences, panes, gates, doors, trapdoors, carpets; colours; copper; stonecutter) | data `server/src/sim/content/data/building.ts`, templates `content/building-templates.ts`, shapes `server/src/sim/shapes.ts`; rules in `sim/session.ts` (toggle, slabs, doors, concrete, copper) and `sim/inventory.ts` (`cut`); drawing `client/src/voxel/mesher.ts` (emitShape); collision `client/src/control/physics.ts`; screen `client/src/ui/stonecutter/` |
-| Sound effects, ambience, particles | `client/src/audio/` (sfx, effects, ambient, music), `client/src/particles/index.ts` |
+| Sound effects, ambience, particles, comic words | `client/src/audio/` (sfx, effects, ambient, music), `client/src/particles/index.ts`, `client/src/fx/comic.ts` |
 | Combat (armour, shields, charged hits, crits, bow, i-frames) | rules `server/src/sim/combat.ts`; applied in `sim/session.ts` (`defend`, `attack`, `shoot`, `setGuard`) and `sim/mobs.ts` (`hurtMob`, arrows in flight); room messages `attack` (crit), `shoot`, `guard` in `server/src/rooms/WorldRoom.ts`; input `client/src/control/index.ts`; poses `client/src/hand/index.ts` |
 | Armour / off hand slots, eating, bowls | `equip` in `server/src/sim/inventory.ts` (`wear` op, `fitsEquip`, saved with the inventory); UI `client/src/ui/inventory/index.ts`; armour bar `client/src/ui/hud/index.ts` |
 | Workstations, storage, lights, decoration (smoker, blast furnace, campfire, barrel, composter, cauldron, lanterns, ladders, pots, paper lanterns...) | data `server/src/sim/content/data/workshop.ts` (ids in `content/ids.ts`: 213-254, 1792+, paper lanterns 1408 + colour * 16 + 8); furnace kinds `sim/furnace.ts` (`kind`, `smeltsIn`, campfire `onDrop`); shapes `sim/shapes.ts` (lantern, ladder, campfire, composter, cauldron, chain, pot, paper); rules `sim/blocks.ts` (`furnaceKindOf`, `COMPOST`, `POTTED`, `bucketUse`, `PLACE_VARIANT`, wall / ceiling support) and `sim/session.ts` (`bucket`, `popAttached`, compost / pot use); room message `bucket`; drawing `client/src/voxel/mesher.ts` (crossed planes in shapes, wall torches), textures `client/src/voxel/textures.ts`; climbing `client/src/control/index.ts` (`onLadder`) |
@@ -82,7 +100,7 @@ the design changes.
 | Every screen: touch controls, screen fitting, held item shapes, other players' avatars and name tags | detection `client/src/utils/index.ts` (`isMobile`, `?touch=`, touch laptops switch on tap / click / movement key: `setTouchMode`, `onTouchMode`; Options > Controls > Touch Controls `touchPreference` / `setTouchPreference`); touch controls `client/src/ui/joystick/` (thumbstick -> `control.stick`, buttons, Break (hammer icon) / Use `touchActions`, look / tap / hold fingers), aim assist `assistTarget` in `client/src/world/index.ts`, entity reach past plants `entityReach` in `client/src/control/index.ts`; bottom HUD (pixel hearts, segmented XP bar, joined hotbar) `client/src/ui/hud/index.ts` + `client/src/style.css`; fitting `client/src/ui/layout.ts` (`--k`, `--tc`, `--fit`; with a mouse the bar also leaves room for the bag box), hotbar `client/src/ui/hotbar/index.ts` (mouse and keys: each slot's bound key 1-9 in its corner and a bag box with the inventory key E beside the bar, `onBag`; hidden on touch, `body.mobile`); held items `client/src/hand/index.ts` (`shapeGeometry`, upright sprites); players `client/src/network/remotePlayers.ts` + `nameTags.ts` (one draw call), shared skeleton `client/src/bloxity/avatar.ts` (`shareSkeleton`), adaptive phone avatars `client/src/bloxity/quality.ts` (`dressedNow`) |
 | Options screen (FOV, video, music & sounds, controls, key binds, accessibility, online, chat, language) | screen `client/src/ui/options/index.ts` (`OptionsScreen`, pages, button-shaped sliders, key bind capture), key binds `client/src/keybinds.ts` (`keybinds`, `actionsOfEvent`, `mc-keys`; used by `Control.setMovementHandler` / `press` / `release`, `ui/hotbar`, `ui/index.ts`), default graphics `DEFAULT_GRAPHICS` (Low), store `client/src/ui/options/store.ts` (`options`, `mc-options`), applied in `client/src/ui/index.ts` (`applyOptions`, `applyDistance`: the whole layout in Build Ground, `LAYOUT_VIEW_CHUNKS`; Boxity sync) and `client/src/main.ts` (`applyWorldOptions`: clouds, hand bobbing, name tags, chat bubbles, particles); hooks `Audio.setEffectsVolume`, `PointerLock.invertY`, `Control.setFov`, `NameTags.hidden`, `Sky.cloudsOn`, `setGuiScale` in `ui/layout.ts`, `boxity.showCustomizer` |
 | Low-end PCs: GPU-based quality, adaptive resolution, graphics setting, greedy meshing, instanced items, dev perf overlay | `client/src/bloxity/quality.ts` (`gpuTier`, `detect`, `reportFps`, `scale`, `choose`), `client/src/core/index.ts` (pixel ratio x scale), graphics setting in Options > Video Settings (`client/src/ui/options/`), far meshes (LOD) `lodChunks` in `quality.ts` + `far` in `voxel/mesher.ts` / `wantsFar` in `voxel/worker.ts`, short grass on HIGH only (`grass`, `setHideGrass`), 3D flowers on MEDIUM / HIGH near the player only (`flowers3d` in `quality.ts`, `setFlowers3d` in `voxel/index.ts`, `FLOWER_NEAR` / `wants3d` in `voxel/worker.ts`, `FLOWER_MODELS` / `emitFlower` in `voxel/mesher.ts`; 3D mushrooms `emitMushroom`), still water merged (`emitGreedy`), greedy meshing `client/src/voxel/mesher.ts` (`emitGreedy`, `rep`), solid / cutout split (`cutoutTiles` in `voxel/atlas.ts`, `Builder.split` + `cutIndex` in `voxel/mesher.ts`, `buildMeshes` + `cutoutMaterial`), plants by distance (`uPlantFar`, `plantDistance`), region patching in place (`patchRegion`, chunk slots with room to grow `merge(..., slack)` / `grow`, `sectionIndex`, `REGION_GAP_MS` in `voxel/index.ts`; shape fingerprint `shapeOf` in `voxel/mesher.ts`; one remesh per burst `REMESH_GAP_MS` in `voxel/worker.ts`), cave culling `client/src/voxel/sections.ts` (`sectionVisibility` in the worker, `SectionCuller`; `VoxelTerrain.cull`, section-sorted index `bands`) + `voxel/material.ts` + `voxel/index.ts` + `voxel/worker.ts`, items `client/src/mobs/itemBillboards.ts`, overlay `client/src/ui/fps/index.ts` |
-| Name and boot screen: "Build A Fort" (Boxity game id `build-a-fort`); no title page, straight into the lobby; a fort of blocks that builds up as the game loads, also on the entering and connect screens | inline boot screen and the `.fort` rules in `client/index.html`, steps / fade `client/src/boot.ts` (`--p`, called from `client/src/main.ts`), entering screen `client/src/ui/enterScreen.ts` + `.enter-screen` in `client/src/style.css`, connect screen `buildConnect` in `client/src/ui/index.ts` |
+| Name and boot screen: "Bed Battles" (Boxity game id `bed-battles`); no title page, straight into the lobby; a fort of blocks that builds up as the game loads, also on the entering and connect screens | inline boot screen and the `.fort` rules in `client/index.html`, steps / fade `client/src/boot.ts` (`--p`, called from `client/src/main.ts`), entering screen `client/src/ui/enterScreen.ts` + `.enter-screen` in `client/src/style.css`, connect screen `buildConnect` in `client/src/ui/index.ts` |
 | Build Ground: layout, lobby, boards, the bar at the top middle (Build Ground / Lobby / Invite) | `server/src/sim/ground.ts` (`inGround`, `inLayout`, `chunkInLayout`, `LAYOUT_SPAN`), `server/src/sim/lobby.ts` (lamps, benches, star, boards), `server/src/sim/worldgen.ts` (`generateGround`); boards' pictures `client/src/lobby/`; bar `client/src/ui/ground/`; only the layout's chunks are loaded `client/src/voxel/index.ts` / `worker.ts` (`layoutOnly`); edge wall `client/src/control/physics.ts` (`setLayoutWall`); the local lobby walked in while the room is joined `openLocalLobby` / `joinWorld` in `client/src/ui/index.ts`, `world.local` in `client/src/world/index.ts`, `goRemote` / `remake` in `client/src/voxel/`; whole-layout views on the server `LAYOUT_VIEW` in `server/src/rooms/WorldRoom.ts` |
 | Paint: every block in 16 colours (painted planks, bricks, stucco, stone bricks with stairs / slabs / walls, windows), home (couches, chairs, lamps, curtains...), shops and street, garden | `server/src/sim/content/data/paint.ts` (tint `TINT_PAINT`, `PAINT_RGB` in `content/ids.ts`), painted cars in `data/city.ts`; textures `client/src/voxel/textures.ts`; tabs `client/src/ui/creative/index.ts` |
 | Beds (a white head board, sheets, pillows and blanket in the bed's colour, oak frame and foot board; 9 colours; the user's photo, 2026-12-16) | model `bedHalf` in `server/src/sim/content/templates.ts` (red bed) and `data/decor.ts` (coloured beds): shape `boxes` with a texture per box, `BlockData.boxTiles` -> `BOX_TILES` (`server/src/sim/blocks.ts`), drawn by `emitShape` (`client/src/voxel/mesher.ts`), held whole (`hand/index.ts` `shapeGeometry`), icon of the whole bed (`voxel/atlas.ts` `blockIcon`); placing, sleeping, both halves: `session.ts` (`isBed`, `bedPartner`) |
@@ -112,7 +130,7 @@ the design changes.
 
 ## Developer to-do
 
-Done: the game id is `build-a-fort`, display name Build A Fort (`GAME_SLUG` and `HOSTING_ID` in
+Done: the game id is `bed-battles`, display name Bed Battles (`GAME_SLUG` and `HOSTING_ID` in
 `client/src/bloxity/index.ts`; the server takes `BLOXITY_GAME_ID`, which Legion
 injects, unless `BLOXITY_GAME_SLUG` is set). Legion also injects `MONGODB_URI`,
 so hosted worlds and players live in the shared database.
@@ -123,8 +141,8 @@ so hosted worlds and players live in the shared database.
 2. Push to `dev` (dev channel) or `main` (prod channel): it deploys to prod, and
    to staging once `LEGION_DEPLOY_TOKEN_STAGE` exists (a manual run deploys to
    one platform, staging by default).
-3. After the first run, make the GHCR package `build-a-fort-server` public once
-   (GitHub > Packages > build-a-fort-server > Package settings > Change visibility),
+3. After the first run, make the GHCR package `bed-battles-server` public once
+   (GitHub > Packages > bed-battles-server > Package settings > Change visibility),
    so Legion can pull it.
 4. Check that Legion injects `MATCHMAKER_REPORT_URL` (with
    `BLOXITY_REPORT_TOKEN` and `BLOXITY_GAME_ID`) into the server: without it

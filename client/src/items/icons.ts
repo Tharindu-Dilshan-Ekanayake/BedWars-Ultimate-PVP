@@ -485,10 +485,13 @@ const drawIcons = (): Record<string, LazyIcon> => {
       { shape: circle(6, 7, 1), pal: { o: '#ffffff', d: '#ffffff', m: '#ffffff', l: '#ffffff' } }
     ]),
     egg: render([{ shape: (x, y) => ((x - 8) / 4.2) ** 2 + ((y - 9) / (y < 9 ? 5.6 : 4.6)) ** 2 <= 1, pal: { o: '#4a3a28', d: '#d8c2a0', m: '#efe0c4', l: '#ffffff' } }]),
-    // BedWars' thrown things (sim/bedwars.ts SHOP): a fiery orb, a speckled egg, a violet pearl
+    // BedWars' thrown things (sim/bedwars.ts SHOP): the fireball (a blazing ball, its flames streaming up
+    // behind it), a speckled egg, a violet pearl
     blast_orb: render([
-      { shape: circle(8, 8.5, 5.6), pal: { o: '#3a0c00', d: '#b83a08', m: '#f07a14', l: '#ffd060' } },
-      { shape: any(circle(6.5, 7, 1.6), circle(10, 10.5, 1.2)), pal: { o: '#ffe8a0', d: '#ffe8a0', m: '#fff4c8', l: '#ffffff' } }
+      { shape: any(seg(7, 10, 12.5, 3.5, 2.6), seg(7, 10, 14, 7, 1.6), seg(7, 10, 9.5, 1.8, 1.5)), pal: { o: '#4a0800', d: '#c81e00', m: '#f05010', l: '#ff8a20' } },
+      { shape: any(seg(7, 10, 11.5, 4.5, 1.5), seg(7, 10, 12.5, 7.5, 0.9)), pal: { o: '#e04a08', d: '#ff9a20', m: '#ffc040', l: '#ffe080' } },
+      { shape: circle(7, 10, 4.4), pal: { o: '#3a0c00', d: '#c84008', m: '#f88a18', l: '#ffd060' } },
+      { shape: circle(6, 9, 1.8), pal: { o: '#ffe8a0', d: '#ffe8a0', m: '#fff4c8', l: '#ffffff' } }
     ]),
     bridge_egg: render([
       { shape: (x, y) => ((x - 8) / 4.2) ** 2 + ((y - 9) / (y < 9 ? 5.6 : 4.6)) ** 2 <= 1, pal: { o: '#3a2a18', d: '#c8a878', m: '#e8d4a8', l: '#fff6e0' } },

@@ -84,6 +84,14 @@ const CHOP_AXIS = new THREE.Vector3(1, 0, -0.3).normalize()
 const SWING_PITCH = 1.0
 const SWING_IN = 0.13
 const EQUIP_TIME = 0.18
+/**
+ * The arm's size (rig units: across, long, front to back), the Boxity default avatar's. Every avatar's arm
+ * is made this size: a custom character's arm came in its own units, a huge slab over the corner of the
+ * view with the held sword hidden inside it (the user, 2026-12-21)
+ */
+const ARM_W = 1.2
+const ARM_LEN = 2.4
+const ARM_D = 1.6
 /** default arm when the avatar is not loaded (yet): skin and a sleeve */
 const SKIN = 0xc69067
 const SLEEVE = 0x4d8fd6
@@ -165,11 +173,28 @@ export default class FirstPersonHand {
   private avatar: RemoteAvatar | null = null
   private avatarRoot = new THREE.Group()
   private armFromAvatar = false
+  /** this look's avatar arm was looked at and refused (laid out another way): the box arm stays */
+  private armRefused = false
   private item: Item | null = null
   private heldId: string | null = null
   private items = new Map<string, Item | null>()
-  private flatMaterial = new THREE.MeshLambertMaterial({ vertexColors: true })
-  private blockMaterial = new THREE.MeshLambertMaterial({ map: atlasTexture, vertexColors: true, alphaTest: 0.5 })
+  /**
+   * The items' two shared materials (flat items, blocks), dressed for the hand from the start (dress: in the
+   * transparent list, no blending, no fog) and so one shader each, warmed while loading (warmKit). Dressed only
+   * when first held, a match's first sword (and a bot's first wool block, avatars hold the same) compiled a
+   * shader in play: an 80 ms frame on a slow phone as the match started.
+   */
+  private flatMaterial = handDressed(new THREE.MeshLambertMaterial({ vertexColors: true }))
+  private blockMaterial = handDressed(new THREE.MeshLambertMaterial({ map: atlasTexture, vertexColors: true, alphaTest: 0.5 }))
+  /** meshes with the items' materials for the shader warm-up (main.ts warmObjects): their programs as in play */
+  warmKit(): THREE.Object3D[] {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(9, 3))
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(9, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(6, 2))
+    g.setAttribute('color', new THREE.Float32BufferAttribute(9, 3))
+    return [new THREE.Mesh(g, this.flatMaterial), new THREE.Mesh(g, this.blockMaterial)]
+  }
   // animation state
   private swing = 1
   private equip = 1
@@ -307,9 +332,9 @@ export default class FirstPersonHand {
 
   /** a box arm in the Boxity proportions (shoulder at the origin, hanging down -y) with a sleeve */
   private boxArm() {
-    const w = 1.2 * RIG_SCALE
-    const d = 1.6 * RIG_SCALE
-    const len = 2.4 * RIG_SCALE
+    const w = ARM_W * RIG_SCALE
+    const d = ARM_D * RIG_SCALE
+    const len = ARM_LEN * RIG_SCALE
     const g = new THREE.BoxGeometry(w, len, d, 1, 3, 1)
     g.translate(0, -len / 2, 0)
     const pos = g.getAttribute('position') as THREE.BufferAttribute
@@ -334,7 +359,8 @@ export default class FirstPersonHand {
     if (this.arm) {
       this.armHolder.remove(this.arm)
       this.arm.geometry.dispose()
-      if (!this.armFromAvatar) (this.arm.material as THREE.Material).dispose()
+      // both arms own their material (the avatar arm's is made in pickArm; its skin texture is the avatar's)
+      ;(this.arm.material as THREE.Material).dispose()
     }
     this.sizeArm(mesh)
     mesh.frustumCulled = false
@@ -360,6 +386,12 @@ export default class FirstPersonHand {
     this.avatar = new RemoteAvatar(this.avatarRoot)
     this.avatar.setLook(equipped, proportions)
     this.lookTimer = 0
+    this.armRefused = false
+    // the old look's arm goes (its texture went with that avatar): the box arm until the new one is picked
+    if (this.armFromAvatar) {
+      this.setArm(this.boxArm(), false)
+      this.applyPose()
+    }
   }
 
   /** once the off-screen avatar has its arm and texture, copy them (checked a few times a second) */
@@ -380,9 +412,19 @@ export default class FirstPersonHand {
     for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name)
     g.computeBoundingBox()
     const bb = g.boundingBox!
-    // shoulder (top centre) to the origin, rig units to the game's
+    const w = bb.max.x - bb.min.x
+    const len = bb.max.y - bb.min.y
+    const d = bb.max.z - bb.min.z
+    // an arm hangs down y, longer than it is thick; one laid out another way keeps the box arm
+    if (!(w > 0 && d > 0 && len > Math.max(w, d))) {
+      g.dispose()
+      this.armRefused = true
+      return false
+    }
+    // shoulder (top centre) to the origin, and the default arm's size in the game's units (whatever units
+    // and thickness the avatar came in: the held item sits at its end, in view)
     g.translate(-(bb.min.x + bb.max.x) / 2, -bb.max.y, -(bb.min.z + bb.max.z) / 2)
-    g.scale(RIG_SCALE, RIG_SCALE, RIG_SCALE)
+    g.scale((ARM_W / w) * RIG_SCALE, (ARM_LEN / len) * RIG_SCALE, (ARM_D / d) * RIG_SCALE)
     g.computeVertexNormals()
     this.setArm(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex })), true)
     // the held item moves to the new arm's fist
@@ -660,7 +702,7 @@ export default class FirstPersonHand {
     this.offRoot.visible = s.visible
     if (!s.visible) return
     // the avatar's arm arrives a moment after its look
-    if (this.avatar && !this.armFromAvatar && (this.lookTimer += dt) > 0.25) {
+    if (this.avatar && !this.armFromAvatar && !this.armRefused && (this.lookTimer += dt) > 0.25) {
       this.lookTimer = 0
       this.pickArm()
     }
@@ -793,11 +835,7 @@ export default class FirstPersonHand {
     }
     const mat = m.material as THREE.MeshLambertMaterial
     if (!mat.userData.hand) {
-      mat.userData.hand = true
-      mat.transparent = true
-      mat.blending = THREE.NoBlending
-      mat.fog = false
-      mat.needsUpdate = true
+      handDressed(mat).needsUpdate = true
       mat.color.setScalar(this.shownShade)
     } else if (this.shadeNow) mat.color.setScalar(this.shownShade)
   }
@@ -812,6 +850,14 @@ export default class FirstPersonHand {
 }
 
 const HAND_ORDER = 1e9
+/** a material as the hand draws it: in the transparent list (after the world), with no blending (it looks opaque), no fog */
+const handDressed = <M extends THREE.MeshLambertMaterial>(mat: M) => {
+  mat.userData.hand = true
+  mat.transparent = true
+  mat.blending = THREE.NoBlending
+  mat.fog = false
+  return mat
+}
 const TMP_M = new THREE.Matrix4()
 
 const TMP_SIZE = new THREE.Vector2()

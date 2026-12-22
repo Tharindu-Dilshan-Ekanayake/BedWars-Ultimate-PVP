@@ -20,12 +20,13 @@ import Network, { warmJoin } from './network'
 import { startOnlineCount } from './network/online'
 import FirstPersonHand, { type HandState } from './hand'
 import BlockParticles from './particles'
+import ComicWords, { WORD } from './fx/comic'
 import { OPAQUE } from '../../server/src/sim/blocks.ts'
 import { ACT_BOW, ACT_EAT, ACT_HURT, ACT_MINE, ACT_SNEAK, ACT_SPRINT, DAY_LENGTH, HEIGHT, SEA_LEVEL } from '../../server/src/sim/constants.ts'
 import { MIDNIGHT, SUN_SETS, daylight, isDaytime, timeOfDay } from '../../server/src/sim/time.ts'
 import GameWorld from './world'
 import { setBlockIconPainter, warmIcons } from './items'
-import { SHOP, TEAMS } from '../../server/src/sim/bedwars.ts'
+import { SHOP, TEAM_LOOKS } from '../../server/src/sim/bedwars.ts'
 import { quality } from './bloxity/quality'
 import { avatarWarmKit, preloadAvatarLoaders, setHeldModels } from './bloxity/avatar'
 import { options } from './ui/options/store'
@@ -33,7 +34,7 @@ import { options } from './ui/options/store'
 // the UI font: Pixelify Sans (SIL Open Font License 1.1), ~8 KB woff2 for Latin
 import '@fontsource/pixelify-sans/400.css'
 import './style.css'
-import { frameClock, isMobile } from './utils'
+import { frameClock, isMobile, loadPixelFont } from './utils'
 import { stepKindOf } from './audio/underfoot'
 import { supportBlock } from './control/physics'
 import { Color, WebGLRenderTarget, type BufferGeometry, type Mesh, type Object3D } from 'three'
@@ -122,8 +123,9 @@ const hand = new FirstPersonHand(renderer, (x, y, z) => terrain.getBlock(x, y, z
 scene.add(hand.anchor)
 // other players hold the same item models as the first-person hand
 setHeldModels(id => hand.heldModel(id))
-// the hotbar's items: their hand models are built ahead in idle moments (no hitch when one is picked)
-control.inventory.onChange(() => hand.warm(control.inventory.slots.slice(0, 9).map(s => s?.id)))
+// the hotbar's items: their hand models are built ahead in idle moments (no hitch when one is picked); in a
+// BedWars room the sword every match starts with too (it was built in the match's first frame)
+control.inventory.onChange(() => hand.warm([...control.inventory.slots.slice(0, 9).map(s => s?.id), world.bedwars ? 'wooden_sword' : null]))
 control.onSwing = () => {
   hand.swingOnce()
   // others see the swing (a counter, mod 256)
@@ -169,9 +171,18 @@ control.onBroken = (x, y, z, id) => particles.burst(x, y, z, id)
 control.onPlaced = (x, y, z, id) => particles.settle(x, y, z, id)
 // chips fly off the face being dug
 control.onDig = (x, y, z, id, nx, ny, nz) => particles.chips(x, y, z, id, nx, ny, nz)
-// blast orbs, TNT, bridge eggs and splash potions burst (drops of colour, a sound near the player)
+// comic words where blows land and things go off (a small pool: quality's share; only near the camera)
+const comic = new ComicWords(scene, camera)
+// a fireball in flight leaves embers (MEDIUM / HIGH)
+world.renderer.onEmber = (x, y, z) => particles.ember(x, y, z)
+// fireballs, TNT, bridge eggs and splash potions burst (drops of colour, a sound near the player); a
+// fireball's fire and smoke, and a KABOOM!
 world.renderer.onBurst = (x, y, z, color, big, potion) => {
   particles.splash(x, y, z, color, big)
+  if (!potion) {
+    particles.fire(x, y, z)
+    comic.show(WORD.kaboom, x, y + 0.9, z, big ? 1.35 : 1)
+  }
   const p = camera.position
   if ((x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2 < 24 * 24) audio.playEffect(potion ? 'splash' : 'fireball')
 }
@@ -182,6 +193,12 @@ const skyMood = { vision: false, dark: false, cave: 0 }
 let caveTarget = 0
 let caveTimer = 0
 const CAVE_SAMPLES = [0, 0, 4, 0, -4, 0, 0, 4, 0, -4]
+/**
+ * The sky worlds (BedWars' islands, the lobby) have no caves: a roof overhead (the middle island's hall, a
+ * bridge, an island over the player) changes nothing. Under the hall the sky went black like a night (the
+ * cave's fog and near view) and the place's sounds went quiet (the user, 2026-12-22)
+ */
+const skyWorld = () => world.bedwars || world.lobby
 const caveDepth = (x: number, y: number, z: number) => {
   let sum = 0
   for (let k = 0; k < CAVE_SAMPLES.length; k += 2) sum += Math.min(1, Math.max(0, (terrain.world.topY(Math.floor(x + CAVE_SAMPLES[k]), Math.floor(z + CAVE_SAMPLES[k + 1])) - y - 3) / 10))
@@ -194,11 +211,12 @@ const updatePlace = () => {
   const y = Math.floor(camera.position.y)
   const z = Math.floor(camera.position.z)
   let open = true
-  for (let k = y + 1; k < HEIGHT; k++)
-    if (OPAQUE[terrain.getBlock(x, k, z)]) {
-      open = false
-      break
-    }
+  if (!skyWorld())
+    for (let k = y + 1; k < HEIGHT; k++)
+      if (OPAQUE[terrain.getBlock(x, k, z)]) {
+        open = false
+        break
+      }
   const cave = !open && y < SEA_LEVEL + 2
   audio.setPlace(cave ? 'cave' : !open ? 'none' : isDaytime(world.skyTime) ? 'day' : 'night', daylight(world.skyTime))
   // the rain overhead: muffled under a roof, faint deep in a cave
@@ -294,7 +312,7 @@ const warmObjects = () => {
   const terrainKit = warmTerrain()
   warmGeometry = terrainKit[0].geometry
   fireKit = world.renderer.warmKit()
-  return list.concat(terrainKit, avatarWarmKit().children, fireKit)
+  return list.concat(terrainKit, avatarWarmKit().children, fireKit, hand.warmKit())
 }
 /**
  * A linked program is not all of a first draw: the first skinned mesh drawn made its bone texture, and the
@@ -396,8 +414,34 @@ boxity.onAvatar.on(() => network.sendAvatar())
 boxity.onProportions.on(() => network.sendAvatar())
 
 // another player hurt (a blow, an arrow, a fall...): their cry from where they are (they flash red: remotePlayers)
-network.remotePlayers.onHurt = (x, y, z) => audio.playEffectAt('hurt', x, y, z, 16)
+network.remotePlayers.onHurt = (x, y, z) => {
+  audio.playEffectAt('hurt', x, y, z, 16)
+  // and a POW! / BAM! / BONK! over them
+  comic.hit(x, y, z)
+}
+// BedWars' funny moments (the server says where): a poof and a honk, a final kill's confetti, a bed's feathers
+ui.onBwFx = (f, x, y, z) => {
+  if (f === 'poof') {
+    particles.poof(x, y, z)
+    comic.show(WORD.poof, x, y + 0.6, z)
+    audio.playEffectAt('honk', x, y, z, 24)
+  } else if (f === 'final') {
+    particles.poof(x, y, z)
+    particles.confetti(x, y, z)
+    comic.show(WORD.final, x, y + 0.8, z, 1.2)
+    audio.playEffectAt('popper', x, y, z, 32)
+  } else if (f === 'bed') {
+    particles.feathers(x, y, z)
+    comic.show(WORD.bed, x, y + 1, z, 1.3)
+  }
+}
 network.onJoined = () => audio.playEffect('bloop')
+// BedWars' waiting room: the player comes in falling from the sky (a whee), and lands with a poof and a boing
+control.onDropStart = () => audio.playEffect('whee')
+control.onSoftLand = (x, y, z) => {
+  particles.poof(x, y + 0.1, z)
+  audio.playEffect('boing')
+}
 // another player's footstep, on what they walk on (their position is eased between updates: a little slack)
 network.remotePlayers.onStep = (x, y, z) => {
   const kind = stepKindOf(supportBlock(terrain, x, y, z, 0.3))
@@ -519,7 +563,7 @@ let lastTick = 0
   if ((caveTimer -= delta) <= 0) {
     caveTimer = 0.25
     const p = camera.position
-    caveTarget = ui.playing && terrain.isReady(p.x, p.z) ? caveDepth(p.x, p.y, p.z) : 0
+    caveTarget = ui.playing && !skyWorld() && terrain.isReady(p.x, p.z) ? caveDepth(p.x, p.y, p.z) : 0
   }
   skyMood.cave += (caveTarget - skyMood.cave) * Math.min(1, delta * 1.5)
   if (skyMood.cave < 0.001) skyMood.cave = 0
@@ -536,6 +580,7 @@ let lastTick = 0
   ui.update()
 
   particles.update(delta)
+  comic.update(delta)
   audio.setPlaying(ui.playing && !control.survival.dead)
   if ((placeTimer -= delta) <= 0) {
     placeTimer = 0.5
@@ -553,7 +598,8 @@ let lastTick = 0
 
   const b = control.body
   const screenOpen = ui.anyScreenOpen()
-  handState.visible = ui.playing && !control.survival.dead && !screenOpen && !ui.menuView
+  // (no hand while watching a match: the spectator is unseen, by themselves too)
+  handState.visible = ui.playing && !control.survival.dead && !screenOpen && !ui.menuView && !world.bwWatching
   handState.heldId = control.inventory.held?.id ?? null
   handState.mining = control.mining
   handState.speed = Math.hypot(b.vx, b.vz)
@@ -589,6 +635,8 @@ let lastTick = 0
     performance.mark('mb:frame')
     // the avatar model loaders (their own chunk): the game joins a match at once, avatars come right after
     preloadAvatarLoaders()
+    // the pixel font asked for once, here: the canvases drawing text (name tags, boards) wait on it, never asking in play
+    void loadPixelFont()
     // the sound system once the menu is up (the browser's audio engine held the menu back about 0.4 s
     // on a slow phone, and it stays silent until the first tap anyway; a tap before this makes it)
     setTimeout(() => audio.start(), 1000)
@@ -599,7 +647,7 @@ let lastTick = 0
     // the shaders, a task at a time from now: the entering screen waits for them (the land comes from
     // the worker meanwhile)
     setTimeout(warmShadersSoon, 0)
-    setTimeout(() => warmIcons([...new Set(SHOP.flatMap(s => TEAMS.map(t => s.item.replace('{c}', t.dye))))], mayWarm), 3000)
+    setTimeout(() => warmIcons([...new Set(SHOP.flatMap(s => TEAM_LOOKS.map(t => s.item.replace('{c}', t.dye))))], mayWarm), 3000)
     // "N playing now" in the pause menu: asked while it is open (or no match is on)
     const onlineEl = document.querySelector<HTMLElement>('#online-count')
     if (onlineEl) {
