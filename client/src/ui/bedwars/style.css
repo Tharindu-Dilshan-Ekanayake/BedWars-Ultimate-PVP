@@ -587,3 +587,11 @@ body.mobile .bw-row-n { width: 38px; }
   from { transform: translateX(20px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
+
+/* a narrow window without touch (a small browser window, a docked tab): the same HUD smaller, not in the
+   phone rules above (those are for touch), the user, 2026-12-24 */
+@media (max-width: 600px) {
+  body:not(.mobile) .bw-side { zoom: 0.62; top: 8px; right: 8px; }
+  body:not(.mobile) .bw-clock { zoom: 0.7; top: 8px; }
+  body:not(.mobile) .bw-feed { width: 190px; }
+}
