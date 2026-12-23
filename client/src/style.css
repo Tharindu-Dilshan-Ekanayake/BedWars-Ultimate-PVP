@@ -116,7 +116,8 @@ body {
 .connect-screen .button:disabled { filter: saturate(0.6) brightness(0.85); cursor: progress; }
 
 .menu {
-  z-index: 1;
+  /* (over the BedWars HUD, z-index 3: the board and the clock lay over the pause menu, the user, 2026-12-24) */
+  z-index: 4;
   position: fixed;
   left: 0%;
   top: 0%;
@@ -254,8 +255,8 @@ body {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 .player-badge #player-name { overflow: hidden; text-overflow: ellipsis; }
-/* only on the title screen: in game (pause menu) the corner belongs to the minimap */
-.menu.hidden .player-badge { display: none; }
+/* (no name chip in the pause menu: the user, 2026-12-24; the name shows on the player's own tag in the lobby) */
+.player-badge { display: none !important; }
 @media (max-width: 600px) {
   .player-badge { top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); padding: 4px 10px; gap: 8px; font-size: 0.85rem; max-width: calc(100vw - 16px); }
   .player-badge .player-pfp { width: 24px; height: 24px; }

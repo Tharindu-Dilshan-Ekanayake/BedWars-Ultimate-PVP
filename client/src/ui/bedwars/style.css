@@ -467,44 +467,106 @@
 body.bedwars .hud .hunger { display: none !important; }
 
 /* phones: the touch row (chat, bag, menu: style.css .tc-top, 46 px buttons 8 px apart, scaled by --tc) has the
-   top right corner, so the column keeps left of it (held sideways) or under it (held upright, the row lower) */
-body.mobile .bw-side { right: calc(var(--safe-r, 0px) + 20px + 154px * var(--tc, 1)); top: calc(10px + var(--safe-t, 0px)); }
-body.mobile.portrait .bw-side { right: calc(10px + var(--safe-r, 0px)); top: calc(64px + var(--safe-t, 0px) + 46px * var(--tc, 1)); }
-body.mobile .bw-board { width: 150px; padding: 9px 7px 6px; }
-body.mobile .bw-board-title { gap: 3px; margin-bottom: 5px; }
-body.mobile .bw-board-title .ls-logo svg { width: 136px; }
-body.mobile .bw-board .bw-board-mode { font-size: 0.62rem; letter-spacing: 1px; }
-body.mobile .bw-board .bw-board-mode i { width: 6px; height: 6px; }
-body.mobile .bw-team { font-size: 0.72rem; padding: 1px 4px 0; gap: 5px; }
-body.mobile .bw-team-ico { width: 16px; height: 8px; }
-body.mobile .bw-board-teams.many { column-gap: 4px; }
-body.mobile .bw-board-teams.many .bw-team { font-size: 0.58rem; gap: 2px; padding: 1px 2px 0; }
-body.mobile .bw-board-teams.many .bw-team-ico { width: 10px; height: 5px; }
+   top right corner, and the column sits right under it (the user, 2026-12-24), held either way (held upright
+   the row is lower). Everything smaller than on a computer (the user, 2026-12-24: the board and the clock
+   covered the game and each other on a phone held sideways): --bw-board is the board's width, --bw-clock-max
+   the clock's widest */
+body.mobile { --bw-board: 124px; --bw-clock-max: 128px; }
+body.mobile .bw-side { right: calc(10px + var(--safe-r, 0px)); top: calc(14px + var(--safe-t, 0px) + 46px * var(--tc, 1)); gap: 4px; }
+body.mobile.portrait .bw-side { top: calc(64px + var(--safe-t, 0px) + 46px * var(--tc, 1)); }
+body.mobile .bw-board { width: var(--bw-board); padding: 7px 5px 5px; }
+body.mobile .bw-board-title { gap: 2px; margin-bottom: 4px; }
+body.mobile .bw-board-title .ls-logo svg { width: 108px; }
+body.mobile .bw-board .bw-board-mode { font-size: 0.52rem; letter-spacing: 1px; }
+body.mobile .bw-board .bw-board-mode span { margin: 0 3px; }
+body.mobile .bw-board .bw-board-mode i { width: 5px; height: 5px; }
+body.mobile .bw-board-map { margin-bottom: 4px; padding: 0 5px; font-size: 0.5rem; letter-spacing: 0.5px; }
+body.mobile .bw-board-mine { margin-top: 4px; font-size: 0.5rem; }
+body.mobile .bw-board-gens { gap: 3px; margin-bottom: 4px; }
+body.mobile .bw-gen { gap: 3px; padding: 0 3px; font-size: 0.5rem; }
+body.mobile .bw-gen::before { width: 4px; height: 4px; }
+body.mobile .bw-board-teams { gap: 1px; }
+body.mobile .bw-team { gap: 4px; padding: 0 3px; font-size: 0.6rem; }
+body.mobile .bw-team-ico { width: 13px; height: 7px; }
+body.mobile .bw-bed { min-width: 10px; }
+body.mobile .bw-you { padding: 0 2px; font-size: 0.45rem; letter-spacing: 0; }
+body.mobile .bw-board-teams.many { column-gap: 3px; }
+body.mobile .bw-board-teams.many .bw-team { gap: 2px; padding: 0 2px; font-size: 0.5rem; }
+body.mobile .bw-board-teams.many .bw-team-ico { width: 9px; height: 5px; }
+body.mobile .bw-board-teams.many .bw-team-name { letter-spacing: -0.2px; }
+body.mobile .bw-board-teams.many .bw-bed { min-width: 7px; }
 body.mobile .bw-board-hint { display: none; }
-body.mobile .bw-feed { width: 190px; }
-body.mobile .bw-feed-line { font-size: 0.66rem; }
+body.mobile .bw-record-head { margin-bottom: 2px; font-size: 0.45rem; letter-spacing: 1px; }
+body.mobile .bw-record-cells { gap: 2px; }
+body.mobile .bw-record-cell { padding: 1px 0; }
+body.mobile .bw-record-cell b { font-size: 0.68rem; }
+body.mobile .bw-record-cell span { font-size: 0.42rem; letter-spacing: 0; }
+body.mobile .bw-feed { width: 170px; }
+body.mobile .bw-feed-line { font-size: 0.6rem; }
 body.mobile .bw-title-big { font-size: 2.2rem; }
 body.mobile .bw-title-small { font-size: 0.85rem; }
 body.mobile .bw-death-big { font-size: 2.2rem; }
-body.mobile .bw-shop-btn { font-size: 0.85rem; padding: 8px 14px 7px; }
-body.mobile .bw-board-mine, body.mobile .bw-board-map { font-size: 0.58rem; }
-body.mobile .bw-board-gens { gap: 4px; }
-body.mobile .bw-gen { gap: 4px; padding: 1px 4px 0; font-size: 0.58rem; }
-body.mobile .bw-gen::before { width: 5px; height: 5px; }
-body.mobile .bw-record-head { font-size: 0.52rem; }
-body.mobile .bw-record-cells { gap: 2px; }
-body.mobile .bw-record-cell b { font-size: 0.82rem; }
-body.mobile .bw-record-cell span { font-size: 0.5rem; letter-spacing: 0; }
-/* the clock smaller; held upright, the platform's tools have the top left and the touch row the top right: the
-   clock sits under the tools, in the middle of the room left of the row */
-body.mobile .bw-clock { min-width: 126px; padding: 6px 12px 4px; }
-body.mobile .bw-clock-label { font-size: 0.6rem; letter-spacing: 1px; }
-body.mobile .bw-clock-label::before, body.mobile .bw-clock-label::after { width: 5px; height: 5px; margin: 0 5px 2px; }
-body.mobile .bw-clock-time { font-size: 1.8rem; }
-body.mobile .bw-clock-sub { font-size: 0.6rem; }
-body.mobile .bw-seats { gap: 3px; max-width: 150px; margin-top: 4px; }
-body.mobile .bw-seat { width: 8px; height: 8px; }
-body.mobile .bw-clock-join { font-size: 0.6rem; }
+body.mobile .bw-shop-btn { padding: 5px 10px 4px; font-size: 0.72rem; }
+/* the clock smaller (no wider than --bw-clock-max: a long line wraps) */
+body.mobile .bw-clock { min-width: 92px; max-width: var(--bw-clock-max); padding: 4px 8px 3px; white-space: normal; }
+body.mobile .bw-clock-label { font-size: 0.5rem; letter-spacing: 0.5px; }
+body.mobile .bw-clock-label::before, body.mobile .bw-clock-label::after { width: 4px; height: 4px; margin: 0 3px 1px; }
+body.mobile .bw-clock-time { font-size: 1.35rem; letter-spacing: 1px; }
+body.mobile .bw-clock-sub { margin-top: 2px; font-size: 0.5rem; }
+body.mobile .bw-seats { gap: 2px; max-width: 110px; margin-top: 3px; }
+body.mobile .bw-seat { width: 7px; height: 7px; border-width: 1px; }
+body.mobile .bw-clock-join { margin-top: 2px; font-size: 0.5rem; }
+/* held sideways the room under the touch row ends at the attack and jump buttons (style.css .tc-right: their
+   top is 158 px * --tc + 14 px above the bottom, 162 px down on a 320 px tall screen), so the board is a
+   compact one there: the teams always in two columns, smaller type and lines, one line of upgrades, the
+   map's tag only before the match (its gens' line takes its place). The Shop (or Room)
+   button joins the touch row on its left, and the feed (its last three lines) goes left of the board */
+body.mobile:not(.portrait) .bw-board { padding: 4px 4px 3px; }
+body.mobile:not(.portrait) .bw-board-title { gap: 1px; margin-bottom: 2px; }
+body.mobile:not(.portrait) .bw-board-title .ls-logo svg { width: 86px; }
+body.mobile:not(.portrait) .bw-board .bw-board-mode { font-size: 0.46rem; line-height: 1.1; }
+body.mobile:not(.portrait) .bw-board-map { margin-bottom: 3px; font-size: 0.46rem; line-height: 1.2; }
+body.mobile:not(.portrait) .bw-board.play .bw-board-map { display: none; }
+body.mobile:not(.portrait) .bw-board-gens { margin-bottom: 2px; }
+body.mobile:not(.portrait) .bw-gen { font-size: 0.46rem; line-height: 1.2; }
+body.mobile:not(.portrait) .bw-board-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 3px; }
+body.mobile:not(.portrait) .bw-board-teams .bw-team { gap: 2px; height: 9px; padding: 0 2px; font-size: 0.5rem; line-height: 9px; min-width: 0; }
+body.mobile:not(.portrait) .bw-board-teams .bw-team-ico { width: 9px; height: 5px; }
+body.mobile:not(.portrait) .bw-board-teams .bw-team-name { overflow: hidden; text-overflow: clip; white-space: nowrap; letter-spacing: -0.2px; }
+body.mobile:not(.portrait) .bw-board-teams .bw-bed { min-width: 7px; }
+body.mobile:not(.portrait) .bw-you { display: none; }
+body.mobile:not(.portrait) .bw-board-mine { margin-top: 2px; font-size: 0.46rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.mobile:not(.portrait) .bw-record-head { margin-bottom: 1px; }
+body.mobile:not(.portrait) .bw-shop-btn,
+body.mobile:not(.portrait) .bw-room-btn {
+  position: absolute;
+  top: calc(-2px - 46px * var(--tc, 1));
+  right: calc(162px * var(--tc, 1));
+  height: calc(46px * var(--tc, 1) - 4px);
+  box-sizing: border-box;
+  padding: 0 10px;
+}
+/* (no wider than the room between the board and the clock: its widest half right of the middle, 6 px) */
+body.mobile:not(.portrait) .bw-feed {
+  position: absolute;
+  top: 0;
+  right: calc(var(--bw-board) + 6px);
+  width: max(90px, min(150px, 50vw - var(--bw-clock-max) / 2 - 6px - 10px - var(--safe-r, 0px) - var(--bw-board) - 6px));
+}
+body.mobile:not(.portrait) .bw-feed-line:nth-last-child(n + 4) { display: none; }
+/* held sideways: in the middle when it fits, else moved left just enough that it never lies over the Shop
+   button left of the touch row (its widest half from its middle, 8 px short of the button), and never off the
+   left side */
+body.mobile:not(.portrait) .bw-clock {
+  top: calc(8px + var(--safe-t, 0px));
+  left: clamp(
+    calc(var(--safe-l, 0px) + 10px + var(--bw-clock-max) / 2),
+    50%,
+    calc(100% - var(--safe-r, 0px) - 10px - 162px * var(--tc, 1) - 80px - 8px - var(--bw-clock-max) / 2)
+  );
+}
+/* held upright, the platform's tools have the top left and the touch row the top right: the clock sits under
+   the tools, in the middle of the room left of the row */
 body.mobile.portrait .bw-clock {
   top: calc(56px + var(--safe-t, 0px));
   left: calc(10px + var(--safe-l, 0px));
