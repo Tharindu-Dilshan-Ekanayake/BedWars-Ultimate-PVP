@@ -33,6 +33,13 @@ const BUILD_GAP = 250
 /** name tags: within this distance (blocks; they fade out before it, nameTags.ts) */
 const NAME_FAR = 48
 /**
+ * and not nearer than this (blocks): a player right beside the camera (bots round the waiting room's spot,
+ * someone dropping in on you) had their tag over the eye, a grey bar along the top of the screen behind the
+ * clock and the board (the user, 2026-12-24). From here on the tag is no higher than about a quarter of the
+ * screen above the crosshair
+ */
+const NAME_NEAR = 2
+/**
  * dressed players further than this (blocks) are posed every 4th frame only (small on screen); LOW
  * (phones), where all of a room's players are dressed: from nearer
  */
@@ -400,7 +407,7 @@ export default class RemotePlayers {
       } else if (s.cell < 0) s.cell = this.tags.take(name, this.teamColors[s.team] ?? '#fff')
       else this.tags.rename(s.cell, name)
     }
-    if (s.cell < 0 || s.dist >= NAME_FAR * NAME_FAR) return
+    if (s.cell < 0 || s.dist >= NAME_FAR * NAME_FAR || s.dist < NAME_NEAR * NAME_NEAR) return
     // above the avatar's own head (tall, big-headed or hatted avatars reach above the usual height)
     let y = s.y + NAME_UP
     const top = s.avatar?.root.visible ? s.avatar.measureTop(this.now) : 0

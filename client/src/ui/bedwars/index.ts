@@ -619,6 +619,8 @@ export default class BedWarsHud {
     // (the colours along the board's top: the map's four or eight teams)
     const eight = !!s && s.layout === 8
     if (this.board.classList.contains('l8') !== eight) this.board.classList.toggle('l8', eight)
+    // (in play: a phone held sideways leaves the map's tag out, style.css)
+    if (this.board.classList.contains('play') !== playing) this.board.classList.toggle('play', playing)
     if (s && playing) {
       for (const v of s.teams) {
         const t = this.r.teamDef(v.id)
